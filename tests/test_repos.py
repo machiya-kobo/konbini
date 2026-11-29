@@ -8,8 +8,8 @@ sys.path.insert(0, APP)
 from store import Store, parse_note, repo_name, repos_of  # noqa: E402
 from writer import Writer, WriteError, merge_note, repo_list  # noqa: E402
 
-assert repos_of({"repos": ["Techo", "workshop", "techo", "https://example.com/u/dotfiles.git"]}) == ["Techo", "workshop", "dotfiles"]
-assert repos_of({"repos": "techo, workshop ,", "repo": "ignored"}) == ["techo", "workshop"]
+assert repos_of({"repos": ["Lantern", "workshop", "lantern", "https://example.com/u/dotfiles.git"]}) == ["Lantern", "workshop", "dotfiles"]
+assert repos_of({"repos": "lantern, workshop ,", "repo": "ignored"}) == ["lantern", "workshop"]
 assert repos_of({"repo": "git@example.com:user/flynn.git"}) == ["flynn"]
 assert repos_of({"repo": "https://git.example.com/user/old-thing/"}) == ["old-thing"]
 assert repos_of({"repos": [], "repo": "kept"}) == ["kept"] and repos_of({}) == [] and repos_of({"repo": "a b"}) == []
@@ -17,15 +17,15 @@ assert repos_of({"repos": [], "repo": "kept"}) == ["kept"] and repos_of({}) == [
 assert repo_name("https://example.com/u/Kura.git/") == "Kura" and repo_name("") == "" and repo_name(None) == ""
 assert repo_name("x" * 100) and not repo_name("x" * 101)
 
-note = "---\ntitle: Workshop\nstatus: wip\nrepo: https://example.com/u/techo\nrepos:\n  - techo\n  - workshop\n  - dotfiles\n---\n# W\n"
+note = "---\ntitle: Workshop\nstatus: wip\nrepo: https://example.com/u/lantern\nrepos:\n  - lantern\n  - workshop\n  - dotfiles\n---\n# W\n"
 card = parse_note(note, "Projects/Workshop.md")
-assert card["repos"] == ["techo", "workshop", "dotfiles"] and card["repo"] == "https://example.com/u/techo", card
+assert card["repos"] == ["lantern", "workshop", "dotfiles"] and card["repo"] == "https://example.com/u/lantern", card
 assert parse_note("---\ntitle: A\nstatus: wip\nrepo: https://example.com/u/a.git\n---\n", "Projects/A.md")["repos"] == ["a"]
 assert parse_note("---\ntitle: B\nstatus: wip\n---\n", "Projects/B.md")["repos"] == []
 
 # -- the names a write accepts ---------------------------------------------------------------------------------------
-assert repo_list(["Techo", "workshop", "techo", "https://example.com/u/dotfiles.git"]) == ["Techo", "workshop", "dotfiles"]
-assert repo_list(" techo, Workshop ,, TECHO,") == ["techo", "Workshop"] and repo_list("") == [] and repo_list([]) == []
+assert repo_list(["Lantern", "workshop", "lantern", "https://example.com/u/dotfiles.git"]) == ["Lantern", "workshop", "dotfiles"]
+assert repo_list(" lantern, Workshop ,, LANTERN,") == ["lantern", "Workshop"] and repo_list("") == [] and repo_list([]) == []
 assert repo_list(None) == [] and repo_list(["git@example.com:u/flynn.git"]) == ["flynn"]
 for bad in (["a b"], "ok, not ok", ["x" * 101], [1], {"a": 1}, 7, ["ok", ["nested"]], [".."], ["u/."], ["b@d"]):
     try:
@@ -174,15 +174,15 @@ try:
     assert status == 200 and json.loads(body)["repos"] == ["alpha", "vaultkit"], (status, body)
     assert "repo:" not in note("alpha") and "repos:\n  - alpha\n  - vaultkit\n" in note("alpha")
     assert rows()["alpha"]["repos"] == ["alpha", "vaultkit"] and rows()["alpha"]["repo"] == ""      # /api/cards after a write
-    status, body = patch("charlie", {"repos": "techo, workshop"})                                    # the string form
-    assert status == 200 and rows()["charlie"]["repos"] == ["techo", "workshop"], body
+    status, body = patch("charlie", {"repos": "lantern, workshop"})                                    # the string form
+    assert status == 200 and rows()["charlie"]["repos"] == ["lantern", "workshop"], body
     status, body = patch("charlie", {"repos": ["fine", "not fine"]})
     assert status == 422 and json.loads(body)["repos"] == ["not fine"], (status, body)
-    assert patch("charlie", {"repos": 5})[0] == 422 and rows()["charlie"]["repos"] == ["techo", "workshop"]
+    assert patch("charlie", {"repos": 5})[0] == 422 and rows()["charlie"]["repos"] == ["lantern", "workshop"]
     assert patch("charlie", {"repos": []})[0] == 200 and rows()["charlie"]["repos"] == [] and "repos" not in note("charlie")
     evs = [x for x in json.loads(call("GET", "/api/events")[1])["events"] if x.get("card") == "charlie"]
-    assert [x["changes"]["repos"] for x in evs if x["type"] == "edit"][-2:] in ([[[], ["techo", "workshop"]], [["techo", "workshop"], []]],
-                                                                                 [[["techo", "workshop"], []], [[], ["techo", "workshop"]]]), evs
+    assert [x["changes"]["repos"] for x in evs if x["type"] == "edit"][-2:] in ([[[], ["lantern", "workshop"]], [["lantern", "workshop"], []]],
+                                                                                 [[["lantern", "workshop"], []], [[], ["lantern", "workshop"]]]), evs
     assert all(x["agent"] == "test-agent" for x in evs if x["type"] == "edit"), evs
 
     # the card page: chips with a remove each, an add box, Confirm only for a mapping from repo:
@@ -199,9 +199,9 @@ try:
     assert post("/p/delta/repos", {})[0] == 302                                                           # Confirm
     assert "repo:" not in note("delta") and "repos:\n  - delta\n" in note("delta") and rows()["delta"]["repos"] == ["delta"]
     assert 'class="repoconfirm"' not in call("GET", "/p/delta")[1]
-    assert post("/p/delta/repos", {"add": "techo  workshop,https://example.com/u/DELTA.git"})[0] == 302    # add: spaces or commas
-    assert rows()["delta"]["repos"] == ["delta", "techo", "workshop"]
-    assert post("/p/delta/repos", {"remove": "TECHO"})[0] == 302 and rows()["delta"]["repos"] == ["delta", "workshop"]
+    assert post("/p/delta/repos", {"add": "lantern  workshop,https://example.com/u/DELTA.git"})[0] == 302    # add: spaces or commas
+    assert rows()["delta"]["repos"] == ["delta", "lantern", "workshop"]
+    assert post("/p/delta/repos", {"remove": "LANTERN"})[0] == 302 and rows()["delta"]["repos"] == ["delta", "workshop"]
     status, body = post("/p/delta/repos", {"add": "b@d"})
     assert status == 422 and rows()["delta"]["repos"] == ["delta", "workshop"], (status, body[:300])
     assert call("POST", "/p/delta/repos", {"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://evil.example"},

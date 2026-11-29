@@ -14,8 +14,8 @@ without a good read the strip says it can't reach the bus, and /api/now answers 
 A presence value is untrusted JSON. Only these fields are read, each checked: `state`, `since` (epoch seconds), `note`,
 `card` (a board slug) and `card_from`. Only `working` and `waiting_owner` are live; anything else, and an old client's
 `{status, at}`, is not. `card` is absent when the agent has none. Every other field is never copied, in particular
-`session_url`: the owner's rule keeps live session links in Techo only, so it is never stored, logged, rendered or
-returned here.
+`session_url`: the owner's rule keeps live session links in the owner's own agents room only, so it is never stored,
+logged, rendered or returned here.
 
 The names are agents.yaml's identities that run sessions (role `agent` or `lead`). While the file can't be read the
 last names read are kept; before any, the strip says it can't reach the bus.

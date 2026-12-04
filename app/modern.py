@@ -993,16 +993,20 @@ def detail(ctx, card, cards, events=(), claim=None, tagmsg="", pending="", readi
             (' <a class="chip link obsidian" href="%s">Obsidian</a>' % e(obsidian)) if obsidian else "")),
     ]
     table = "".join('<tr><th>%s</th><td>%s</td></tr>' % (k, v) for k, v in rows if v)
+    # Two columns on a wide window (board.css, "card page"): the card and its form in .cardmain, what the board knows
+    # about it in .cardside. Narrower, the two wrappers step aside and the page reads in one column, the facts before
+    # the form. .cardgrid is inside <main> so the search pill's results, which replace main's contents, never get the grid.
     body = (
-        '<main class="detail"><h1 class="ntitle">%s</h1><p class="badges">%s</p>%s%s%s%s'
-        '<table class="detail">%s</table>%s%s%s%s'
+        '<main class="detail cardpage"><div class="cardgrid">'
+        '<div class="cardmain"><h1 class="ntitle">%s</h1><p class="badges">%s</p>%s%s%s%s%s</div>'
+        '<div class="cardside"><table class="detail">%s</table>%s%s%s</div></div>'
         '<p class="foot"><a href="/">&larr; board</a> &middot; <a href="/api/cards/%s">json</a></p></main>'
         % (e(card["title"]), "".join(badges), closed_note(col, closeout), moves,
-           closeout_forms(card) if col != "archived" else "", shown_description, table,
+           closeout_forms(card) if col != "archived" else "", shown_description,
            edit_form(ctx, card, description, areas)
            + '<datalist id="goals">%s</datalist>' % "".join(
                '<option value="%s">' % e(v) for v in sorted({c["goal"] for c in cards if c.get("goal")}, key=str.lower)),
-           tags_form(card, tagmsg, pending) + repos_form(card), reading,
+           table, tags_form(card, tagmsg, pending) + repos_form(card), reading,
            history(ctx, events), quote(card["slug"])))
     return page(ctx, card["title"], board_header(ctx, counts_of(cards), card["title"], "") + body,
                 KANBAN_TABS, "board")

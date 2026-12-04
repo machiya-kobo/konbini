@@ -330,6 +330,38 @@ section.history h3 { color: var(--magenta); font-size: 14px; margin: 20px 0 6px;
 ul.history { list-style: none; padding: 0; margin: 0 0 16px; }
 ul.history li { padding: 5px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 
+/* The card page's columns (modern.detail: .cardgrid > .cardmain, .cardside). From 1100px: the card and its form on the
+   left, the facts, tags, repos and history on the right, held under the header while the form scrolls (one taller than
+   the window lets go at the end of the page, so every part of it comes into view; no scroller of its own); the page
+   takes the header's width up to 1680px, and each column's blocks share its edges.
+   Narrower, the wrappers step aside (display: contents) and one column reads as before, the facts ahead of the form
+   (order). Flex items don't collapse margins, so the ones that used to collapse are set to what they came to. */
+main.detail.cardpage h1.ntitle { margin-top: 0; }
+.cardpage .editform { max-width: none; }
+@media (max-width: 1099px) {
+  .cardgrid { display: flex; flex-direction: column; }
+  .cardmain, .cardside { display: contents; }
+  .cardside > table.detail { order: 1; }
+  .cardmain > .editform { order: 2; margin-bottom: 0; }
+  .cardside > :not(table.detail) { order: 3; }
+  .cardside > .tagsec.repos { margin-top: 0; }
+  .cardside > .readsec { margin: 0; }
+  .cardside > .readsec > :last-child, .cardpage ul.history { margin-bottom: 0; }
+}
+@media (max-width: 760px) {
+  .cardside > table.detail tr:last-child > td { margin-bottom: 0; }   /* the phone's stacked rows ("phones", below) */
+}
+@media (min-width: 761px) {
+  .cardpage .editform select, .cardpage .editform input[type=date] { justify-self: start; min-width: min(100%, 240px); }
+}
+@media (min-width: 1100px) {
+  main.detail.cardpage { max-width: 1680px; }
+  .cardgrid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 26vw, 380px); column-gap: 32px; align-items: start; }
+  .cardside { position: sticky; top: calc(var(--hdr-h, 56px) + 12px); }
+  .cardside > table.detail { margin-top: -4px; }            /* its border-spacing: the first row's top meets the title's */
+  .cardpage .editform textarea { min-height: 10em; }
+}
+
 /* ---- calendar and roundups ---------------------------------------------- */
 table.cal { table-layout: fixed; border-spacing: 6px; margin: 0 -6px; width: calc(100% + 12px); }
 table.cal th { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); text-align: left; padding: 0 6px 2px; font-weight: 600; }

@@ -179,6 +179,27 @@ try:
     assert post("/p/bravo", {"o_area": "tools", "area": "crafts"})[0] == 302 and card("bravo")["area"] == "crafts"
     assert post("/p/bravo", {"o_area": "crafts", "area": "no-such-lane"})[0] == 409 and card("bravo")["area"] == "crafts"   # the form never confirms a new tag
 
+    # the page's two columns (board.css: side by side from 1100px, one column below): the card, its moves, description
+    # and form in .cardmain; the facts, tags, repos and history in .cardside. The form keeps every field and original.
+    from modern import FORM_FIELDS
+    for slug in ("alpha", "charlie"):
+        html = page("/p/" + slug)
+        assert '<main class="detail cardpage"><div class="cardgrid"><div class="cardmain"><h1 class="ntitle">' in html, slug
+        cmain = html[html.index('<div class="cardmain">'):html.index('<div class="cardside">')]
+        side = html[html.index('<div class="cardside">'):html.index('<p class="foot">')]
+        for part in ('<form class="moves"', '<form class="editform"', '<datalist id="goals">'):
+            assert part in cmain and part not in side, (slug, part)
+        for part in ('<table class="detail">', '<h3 class="sechead">Tags</h3>', '<h3 class="sechead">Repos</h3>'):
+            assert part in side and part not in cmain, (slug, part)
+        edit = cmain[cmain.index('<form class="editform"'):cmain.index("</form>", cmain.index('<form class="editform"'))]
+        fields = [f for f in FORM_FIELDS if not f.startswith("post")] + (["post", "post_url"] if slug == "charlie" else [])
+        for name in fields + ["comment"]:
+            assert re.search(r'name="%s"' % name, edit), (slug, name)
+        for name in FORM_FIELDS:
+            assert 'name="o_%s"' % name in edit, (slug, name)
+    assert '<section class="desc nbody">' in page("/p/alpha").split('<div class="cardside">')[0]
+    assert '<section class="history">' in page("/p/alpha").split('<div class="cardside">')[1]    # alpha has edits by now
+
     # a new card with details; Capture writes the link and notes into the description
     status, _ = post("/new", {"title": "Made Here", "area": "tools", "summary": "sum", "stream": "Lanterns", "priority": "2",
                               "description": "Why this exists.\r\nSecond line."})

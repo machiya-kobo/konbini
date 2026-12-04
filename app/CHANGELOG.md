@@ -3,6 +3,15 @@
 Konbini follows [SemVer](https://semver.org). Before 1.0, a new feature, a changed default or setting, or a changed
 API field is a minor bump; a fix, wording or internal change is a patch.
 
+## 0.32.1
+
+The card page on a desktop browser (the owner, 2026-12-04: "doesn't look great").
+
+- **Two columns from 1100px.** The card, its moves, the description and the edit form on the left; the facts (Waits for, Updated, Writing kit, Note…), tags, repos and history on the right. The right column stays under the header while you scroll the form.
+- **Uses the window.** The page takes the header's width (up to 1680px) instead of 900px, and the blocks in each column line up: the form is as wide as its column, not 640px.
+- **Fields fit.** The Summary shows the whole line where there's room, the Description box is wider and taller, and Area, Priority and Due are one size.
+- Under 1100px it's one column as before, and the form now spans it. Phones are unchanged. Same fields, same order, same conflict check.
+
 ## 0.32.0
 
 Stage 3 of the Now page: who is working right now, live from the workshop bus (the owner, 2026-11-21).

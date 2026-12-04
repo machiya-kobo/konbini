@@ -5,7 +5,7 @@
 ARG NOGON_VERSION=v0.22.0
 FROM ghcr.io/asciimoo/nogon:${NOGON_VERSION}@sha256:d1b427c7f876e64e6212e000df60d33c2e418b60372582b56cfee719eafd4107 AS nogon
 
-FROM public.ecr.aws/docker/library/python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+FROM public.ecr.aws/docker/library/python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 # nats-py and nkeys: the workshop bus's presence for the Now page (bus.py, used only with KANBAN_BUS_URL), with nkeys'
 # own dependencies pinned (PyNaCl bundles libsodium; about 7 MB in all)

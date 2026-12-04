@@ -11,6 +11,7 @@ The card page on a desktop browser (the owner, 2026-12-04: "doesn't look great")
 - **Uses the window.** The page takes the header's width (up to 1680px) instead of 900px, and the blocks in each column line up: the form is as wide as its column, not 640px.
 - **Fields fit.** The Summary shows the whole line where there's room, the Description box is wider and taller, and Area, Priority and Due are one size.
 - Under 1100px it's one column as before, and the form now spans it. Phones are unchanged. Same fields, same order, same conflict check.
+- The Python base re-pinned to today's digest.
 
 ## 0.32.0
 

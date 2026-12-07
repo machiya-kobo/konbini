@@ -114,6 +114,7 @@ section.lane ~ section.lane .colhead { display: none; }
 /* state chips are machiya.css's .chip (outlined, in --chip); a chip that opens something is .chip.link; topics are .tag */
 .chip.p1 { --chip: var(--red); font-weight: 600; }
 .chip.p2 { --chip: var(--yellow); font-weight: 600; }
+.card.col-done .chip.p1, .card.col-done .chip.p2, .card.col-done .chip.p3 { display: none; }   /* a done card's priority says nothing */
 .chip.garden { --chip: var(--green); }
 .chip.area { --chip: var(--magenta); }
 .chip.colchip, .chip.col-badge { font-weight: 600; }

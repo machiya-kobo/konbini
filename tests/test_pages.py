@@ -299,6 +299,16 @@ try:
     assert lane.count('<p class="laneempty">No cards in this lane</p>') == 1, lane
     assert 'p.textContent = "No cards in this lane"' in js and '"No cards"' not in js    # and one emptied by a move, too
 
+    # -- chips that would say nothing: a topic the lane (or the area chip) already says, a done card's priority ------
+    kyoto = {"slug": "k", "title": "Kyoto", "path": "Projects/Kyoto.md", "board": "done", "area": "travel",
+             "topics": ["travel", "bamboo"], "priority": 1}
+    html = modern.card_html(None, kyoto, lane="Travel")
+    assert ">travel</span>" not in html and ">bamboo</span>" in html, html
+    assert modern.card_html(None, kyoto, show_area=True).count(">travel<") == 1        # the area chip, not the tag too
+    assert ">travel</span>" in modern.card_html(None, kyoto)
+    assert ".card.col-done .chip.p1, .card.col-done .chip.p2, .card.col-done .chip.p3 { display: none; }" in \
+        call(port, "GET", "/static/board.css")[2]                    # CSS, so a card moved to Done or back follows
+
     # -- the calendar's projects: no arrow to nothing for a project that hasn't finished --------------------------
     import datetime, common, modern
     d = datetime.date

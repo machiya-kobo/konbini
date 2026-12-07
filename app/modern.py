@@ -318,7 +318,8 @@ def move_form(card):
             '<noscript><button type="submit">Move</button></noscript></form>' % (e(card["slug"]), opts))
 
 
-def card_html(ctx, card, claim=None, show_area=False, show_updated=False, why=(), line=None):
+def card_html(ctx, card, claim=None, show_area=False, show_updated=False, why=(), line=None, lane=""):
+    """lane: the name of the board lane the card sits in, whose topic tag it leaves out (the lane already says it)."""
     note = card["path"][:-3] if card["path"].endswith(".md") else card["path"]
     lines = ['<a class="title" href="/p/%s">%s</a>' % (quote(card["slug"]), e(card["title"]))]
     text = card.get("summary") or ""
@@ -353,7 +354,8 @@ def card_html(ctx, card, claim=None, show_area=False, show_updated=False, why=()
         meta.append(claim_badge(claim))
     if card.get("checks_total"):
         meta.append('<span class="chip checks">%d/%d</span>' % (card["checks_done"], card["checks_total"]))
-    meta += ['<span class="tag">%s</span>' % e(t) for t in card.get("topics", [])[:3]]
+    said = {(lane or "").lower(), (card.get("area") or "").lower() if show_area else ""} - {""}   # a topic the lane or area chip repeats
+    meta += ['<span class="tag">%s</span>' % e(t) for t in [t for t in card.get("topics", []) if t.lower() not in said][:3]]
     if card.get("_stale"):
         meta.append('<span class="chip stale" title="untouched for %d days">stale %dd</span>' % (card["_stale"], card["_stale"]))
     if show_updated and card.get("updated"):
@@ -380,7 +382,7 @@ def lane_html(ctx, lane, cards, claims=None, color=""):
     for col in SHOWN:
         items = by_col[col]
         shown = items[:int(done_limit)] if col == "done" and done_limit != "all" else items
-        body = "\n".join(card_html(ctx, c, (claims or {}).get(c["slug"])) for c in shown)    # empty: the dashed column says it
+        body = "\n".join(card_html(ctx, c, (claims or {}).get(c["slug"]), lane=lane) for c in shown)  # empty: the dashed column says it
         if len(shown) < len(items):
             body += ('<p class="colmore" data-more="%d">+%d more <a href="/settings">(Done Cards)</a></p>'
                      % (len(items) - len(shown), len(items) - len(shown)))

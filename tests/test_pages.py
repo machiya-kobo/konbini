@@ -287,10 +287,17 @@ try:
     body = call(port6, "GET", "/p/kura")[2]
     assert ">Kura</a>" in body and ">Obsidian</a>" in body and "Edit in Obsidian" not in body
 
-    # -- an empty column says so ---------------------------------------------------------------------------------
+    # -- an empty column is drawn dashed, with no line in it; a lane with no cards says so once ----------------------
     body = call(port, "GET", "/")[2]
-    assert body.count('<p class="colempty">No cards</p>') == 3, body.count("colempty")   # Kura in WIP, the capture in Backlog
-    assert 'p.textContent = "No cards"' in js                       # and one emptied by a move, too
+    assert "No cards" not in body and "colempty" not in body
+    empty_cols = re.findall(r'<div class="col col-\w+"[^>]*><h3 [^>]*>[^<]*<span class="colcount">0</span></h3>\n</div>', body)
+    assert len(empty_cols) == 3, len(empty_cols)                    # Kura in WIP, the capture in Backlog
+    assert "laneempty" not in body
+    assert ".col:not(:has(> .card, > .colmore))" in call(port, "GET", "/static/board.css")[2]
+    import modern
+    lane = modern.lane_html(None, "Gone", [{"slug": "a", "title": "A", "board": "archived"}])    # a stream all archived
+    assert lane.count('<p class="laneempty">No cards in this lane</p>') == 1, lane
+    assert 'p.textContent = "No cards in this lane"' in js and '"No cards"' not in js    # and one emptied by a move, too
 
     # -- the calendar's projects: no arrow to nothing for a project that hasn't finished --------------------------
     import datetime, common, modern

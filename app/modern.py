@@ -378,7 +378,7 @@ def lane_html(ctx, lane, cards, claims=None, color=""):
     for col in SHOWN:
         items = by_col[col]
         shown = items[:int(done_limit)] if col == "done" and done_limit != "all" else items
-        body = "\n".join(card_html(ctx, c, (claims or {}).get(c["slug"])) for c in shown) or '<p class="colempty">No cards</p>'
+        body = "\n".join(card_html(ctx, c, (claims or {}).get(c["slug"])) for c in shown)    # empty: the dashed column says it
         if len(shown) < len(items):
             body += ('<p class="colmore" data-more="%d">+%d more <a href="/settings">(Done Cards)</a></p>'
                      % (len(items) - len(shown), len(items) - len(shown)))
@@ -388,10 +388,12 @@ def lane_html(ctx, lane, cards, claims=None, color=""):
     counts = "".join('<span class="lanecount col-%s" data-board="%s" title="%d %s" aria-label="%d %s"%s>%d</span>'
                      % (col, col, len(by_col[col]), SHORT[col], len(by_col[col]), SHORT[col], "" if by_col[col] else " hidden",
                         len(by_col[col])) for col in SHOWN)
+    # a lane with no cards at all (a stream whose cards are all archived) says so once, not in each column
+    empty = "" if any(by_col.values()) else '<p class="laneempty">No cards in this lane</p>'
     return ('<section class="lane" data-lane="%s"><h2 class="lanehead"><span class="lanename"%s>%s</span>'
             '<span class="lanecounts">%s</span><span class="lanegrip" aria-hidden="true" title="Drag to reorder">&#8942;&#8942;</span>'
-            '</h2><div class="cols">%s</div></section>\n'
-            % (e(lane), (' style="color: %s"' % color) if color else "", e(lane), counts, "".join(cols)))
+            '</h2>%s<div class="cols">%s</div></section>\n'
+            % (e(lane), (' style="color: %s"' % color) if color else "", e(lane), counts, empty, "".join(cols)))
 
 
 def new_form(areas, streams=()):

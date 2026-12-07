@@ -77,10 +77,11 @@ main.deps pre, .nbody pre, .nbody code, .minigrid, .filterbar select, .filterbar
 .col.col-wip { border-top-color: var(--orange); }
 .col.col-blocked { border-top-color: var(--red); }
 .col.col-done { border-top-color: var(--green); }
-.col:has(> .empty) { background: transparent; border: 1px dashed var(--line2); }
+/* an empty column: dashed, keeping its status stripe, with no "No cards" line in it */
+.col:not(:has(> .card, > .colmore)) { background: transparent; border-style: dashed; border-top-style: solid; }
 .colhead { margin: 0 0 8px; padding: 0 4px; font-size: var(--fs-s); font-weight: 600; }
 section.lane ~ section.lane .colhead { display: none; }
-.colempty { margin: 4px 2px; font-size: 13px; color: var(--muted); }
+.laneempty { margin: 0 4px 8px; font-size: 13px; color: var(--muted); }
 
 /* ---- cards -------------------------------------------------------------- */
 /* Shiori's result card (machiya.css .card: a step above the page, 14px corners, the small shadow), tinted in its column's

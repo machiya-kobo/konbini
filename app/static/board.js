@@ -220,8 +220,14 @@ function recount() {
       lc.title = n + " " + lc.title.replace(/^\d+ /, ""); lc.setAttribute("aria-label", lc.title);
     }
     totals[col.dataset.board] = (totals[col.dataset.board] || 0) + n;
-    const empty = col.querySelector(":scope > .colempty");
-    if (n === 0 && !empty) { const p = document.createElement("p"); p.className = "colempty"; p.textContent = "No cards"; col.append(p); }
+  }
+  for (const lane of $$("section.lane")) {      // an empty column is drawn dashed (board.css); a lane with no cards says so once
+    const empty = lane.querySelector(":scope > .laneempty");
+    const n = lane.querySelectorAll(".col > .card").length;
+    if (n === 0 && !empty) {
+      const p = document.createElement("p"); p.className = "laneempty"; p.textContent = "No cards in this lane";
+      lane.querySelector(":scope > .cols")?.before(p);
+    }
     if (n > 0 && empty) empty.remove();
   }
   for (const [b, n] of Object.entries(totals)) {

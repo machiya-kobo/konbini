@@ -378,7 +378,8 @@ try:
     assert st == 303, st
     owner = {"Cookie": h["Set-Cookie"].split(";")[0]}
     st, _, body = call(port4, "GET", "/settings", owner)
-    assert st == 200 and PREFS_META in body and 'href="/settings#account"' in body, body[:800]
+    # the person button opens Settings at its top (vaultkit 0.42.1), not scrolled to #account
+    assert st == 200 and PREFS_META in body and 'href="/settings"' in body and 'href="/settings#account"' not in body, body[:800]
     assert '<h2 id="account">Account</h2>' in body and 'action="/signout"' in body and "Saved for you in Konbini" in body
     st, h, body = call(port4, "GET", "/signin")
     assert PREFS_META not in body                                   # nobody known: the page never asks

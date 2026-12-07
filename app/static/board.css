@@ -366,7 +366,7 @@ main.detail.cardpage h1.ntitle { margin-top: 0; }
 
 /* ---- calendar and roundups ---------------------------------------------- */
 table.cal { table-layout: fixed; border-spacing: 6px; margin: 0 -6px; width: calc(100% + 12px); }
-table.cal th { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); text-align: left; padding: 0 6px 2px; font-weight: 600; }
+table.cal th { font-size: 11px; color: var(--muted); text-align: left; padding: 0 6px 2px; font-weight: 600; }
 table.cal td.day { background: var(--dark); border-radius: 10px; height: 96px; padding: 6px 8px; vertical-align: top; font-size: 11.5px; line-height: 1.45; overflow: hidden; }
 table.cal td.day.out { background: transparent; }
 table.cal td.day.out .daynum { color: var(--muted); font-weight: 400; }

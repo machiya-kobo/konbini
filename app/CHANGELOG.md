@@ -3,6 +3,20 @@
 Konbini follows [SemVer](https://semver.org). Before 1.0, a new feature, a changed default or setting, or a changed
 API field is a minor bump; a fix, wording or internal change is a patch.
 
+## 0.33.0
+
+Copy about your task, and nothing on the page that doesn't carry something (the owner's picks from a UI review, 2026-12-06).
+
+- **Empty columns are quiet.** An empty column no longer says "No cards" (8 or more per board); it's drawn dashed and keeps its status stripe. A lane with no cards at all says "No cards in this lane" once.
+- **No hint repeats its control.** The search page's "type in the field above" and Capture's "saves a link as a Backlog card" are gone, and "A stream is a project" is said once, on Streams. Capture's button reads Add to Backlog.
+- **Plain words.** "Depends on" instead of `dependsOn`, "your saved pages" instead of Nogon on a card page, "changes that aren't on a card" on Now, a live agent's badge names the agent and what it's doing, the writing kit's buttons read Write Post, and Settings says you stay signed in.
+- **Example placeholders.** The card forms show example values ("Fix the porch light") instead of instructions; Description has none.
+- **Chips that say something.** A Done card hides its priority, and a topic tag that repeats its lane (or the area chip beside it) is left out.
+- **The calendar's weekdays** read Mon, Tue, with no uppercase or letter-spacing.
+- **The weekly review's hints** say what puts a card in each section ("In WIP or Ready without a next step"), not what to do. `/api/review`'s `hint` carries the new text.
+- **vaultkit 0.43.0:** the footer's status dot shows only when the board is stale or down, and "Part of Machiya" links to the project's site. From 0.42: Settings opens at its top, and the old `histerauth` module is gone (Konbini didn't use it).
+- The dev image's Python base re-pinned to today's digest.
+
 ## 0.32.1
 
 The card page on a desktop browser (the owner, 2026-12-04: "doesn't look great").

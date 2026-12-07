@@ -14,12 +14,12 @@ from timeline import local_date
 BLOCKED_DAYS = 7
 
 SECTIONS = [
-    ("wip", "WIP Over the Limit", "Pick what to pause: each area has a WIP limit."),
-    ("blocked", "Blocked a Week or More", "Unblock, drop the reason, or park them in Backlog."),
+    ("wip", "WIP Over the Limit", "More cards in WIP than the area's limit."),
+    ("blocked", "Blocked a Week or More", "Blocked, waiting, or behind a card that isn't done."),
     ("stale", "Stale", "In WIP or Ready with no board change for 14 days or more."),
-    ("nonext", "No Next Action", "Give each one a concrete next step."),
+    ("nonext", "No Next Action", "In WIP or Ready without a next step."),
     ("done", "Done This Week", "Since Monday."),
-    ("ideas", "Waiting in Backlog", "Oldest first: promote to Ready, or archive."),
+    ("ideas", "Waiting in Backlog", "Oldest first."),
 ]
 
 

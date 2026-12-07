@@ -254,8 +254,10 @@ LIVE_WORDS = {"working": "Working", "waiting_owner": "Waiting on You"}
 
 def live_chip(item):
     """A live agent's "working on this" badge: the claim chip, saying now instead of the minutes left."""
-    return ('<span class="chip claim live" title="%s now, on the workshop bus">%s now</span>'
-            % (e(LIVE_WORDS.get(item["state"], "Working")), e(item["agent"])))
+    what = "%s: %s" % (item["agent"], LIVE_WORDS.get(item["state"], "Working"))     # the agent and what it's doing
+    if item.get("note"):
+        what += " (%s)" % item["note"]
+    return '<span class="chip claim live" title="%s">%s now</span>' % (e(what), e(item["agent"]))
 
 
 def claim_badge(claim):
@@ -301,7 +303,7 @@ def live_strip(cards, items, state):
                        (' <span class="livenote">%s</span>' % e(i["note"])) if i["note"] else "",
                        (' <span class="when">%s</span>' % e(for_how_long(i["since"]))) if i["since"] else ""))
     if state == "down":
-        body = '<p class="none">Can\'t reach the workshop bus right now.</p>'
+        body = '<p class="none">Can\'t tell which agents are working right now.</p>'
     else:
         body = ('<ul class="livelist">%s</ul>' % "".join(rows)) if rows else '<p class="none">No agents working right now.</p>'
     return ('<section class="nowsec nowlane nowlive" id="n-live"><h2 class="nowhead">Agents Now%s</h2>%s</section>'
@@ -586,7 +588,7 @@ def now_lists(ctx, cards, claims, data):
                             '<li><span class="when">%s</span> %s</li>' % (e(local_ago(r["date"])), e(r["change"])) for r in h["rows"]))
                         for h in data["uncarded"])
         parts.append('<section class="nowsec nowlane" id="n-uncarded"><h2 class="nowhead">No Card Yet <span class="colcount">%d</span>'
-                     '</h2><p class="hint">Change-log rows from the last %d days that link no card.</p>%s</section>'
+                     '</h2><p class="hint">Changes from the last %d days that aren&rsquo;t on a card.</p>%s</section>'
                      % (sum(len(h["rows"]) for h in data["uncarded"]), data["days"], hosts))
     return parts
 
@@ -629,7 +631,7 @@ def deps_page(ctx, cards, graph, chart):
             'Set them on its page.</p>%s%s</main>'
             % (('<pre><code class="language-mermaid">%s</code></pre>' % e(chart)) if chart else "",
                ('<ul class="garden-list plain deplist">%s</ul>' % "".join(rows)) if rows
-               else '<p class="none"><b>No Dependencies</b> No card has a <code>dependsOn</code> yet.</p>'))
+               else '<p class="none"><b>No Dependencies</b> No card depends on another yet.</p>'))
     return page(ctx, "Dependencies", board_header(ctx, counts_of(cards), "Dependencies", "") + body,
                 KANBAN_TABS, "board")
 
@@ -866,7 +868,7 @@ def account_section(name, session=False):
         return None
     if not session:
         return ("Account", [shell.row("Signed In As", e(name))],
-                "Konbini knows you from how you reached it, so there's nothing to sign out of.")
+                "You stay signed in here, with nothing to sign out of.")
     return ("Account", [shell.row("Signed In As", e(name)),
                         '<form class="item" method="post" action="/signout"><span>This Browser</span>'
                         '<button type="submit">Sign Out</button></form>'],
@@ -896,13 +898,14 @@ def reading_section(reading, query, search_url=""):
     if not reading:
         return ""
     rows = "".join(
-        '<li><a href="%s">%s</a> <span class="when">%s%s</span> <a class="nlink" href="%s" title="Nogon\'s copy">copy</a>%s</li>'
+        '<li><a href="%s">%s</a> <span class="when">%s%s</span> <a class="nlink" href="%s" title="Your saved copy">copy</a>%s</li>'
         % (e(r["url"]), e(r["title"]), e(r["domain"]), (" &middot; saved " + e(r["added"])) if r["added"] else "", e(r["copy"]),
            (' <span class="chip">%s</span>' % e(r["why"])) if r["why"] else "")
         for r in reading)
-    more = (' <a class="nlink" href="%s">search Nogon for &ldquo;%s&rdquo;</a>' % (e(search_url), e(query))) if search_url else ""
+    more = (' <a class="nlink" href="%s">search your pages for &ldquo;%s&rdquo;</a>' % (e(search_url), e(query))) if search_url else ""
     return ('<section class="readsec"><h3 class="sechead">Pages I&rsquo;ve read</h3>'
-            '<ul class="garden-list plain readlist">%s</ul><p class="none">From Nogon, private.%s</p></section>' % (rows, more))
+            '<ul class="garden-list plain readlist">%s</ul><p class="none">Your saved pages, seen only by you.%s</p></section>'
+            % (rows, more))
 
 
 def dep_links(items):
@@ -1127,7 +1130,7 @@ def archived(ctx, cards, activity=None, closeouts=None):
             return ""
         return '<span class="chip why">won&rsquo;t do</span>' + (('<p class="summary">%s</p>' % e(co["reason"])) if co.get("reason") else "")
     rows = "".join('<li><a class="ntl" href="/p/%s">%s</a> <span class="when">%s</span>%s<p class="summary">%s</p>'
-                   '<div class="meta"><span class="chip area">%s</span><a class="btn quiet" href="/p/%s/kit">kit</a></div></li>'
+                   '<div class="meta"><span class="chip area">%s</span><a class="btn quiet" href="/p/%s/kit">Write Post</a></div></li>'
                    % (quote(c["slug"]), e(c["title"]), e(ago(c.get("updated"))), how(c), e(c.get("summary") or ""),
                       e(c.get("area") or ""), quote(c["slug"]))
                    for c in items) or '<li class="none"><b>Nothing Archived</b></li>'
@@ -1402,13 +1405,13 @@ def posts(ctx, data, cards, show="ready"):
                 '<button type="submit" class="quiet" title="Skip this post (reversible)">Skip</button></form>' % slug)
         return ('<li class="postrow"><div class="postmain"><a class="ntl" href="/p/%s/kit">%s</a> %s%s'
                 '<p class="summary">%s</p><div class="meta">%s<span class="chip area">%s</span></div>%s</div>'
-                '<div class="postacts"><a class="btn" href="/p/%s/kit">Kit</a><a class="btn quiet" href="/p/%s">Card</a>%s</div></li>'
+                '<div class="postacts"><a class="btn" href="/p/%s/kit">Write Post</a><a class="btn quiet" href="/p/%s">Card</a>%s</div></li>'
                 % (slug, e(c["title"]), status, when, e(c.get("summary") or ""), size_chips(entry["size"]), e(c.get("area") or ""),
                    exist, slug, slug, skip))
     tabs = [("ready", "Ready to Write"), ("progress", "In Progress"), ("skipped", "Skipped"), ("published", "Published")]
     chips = [segment("/posts?show=" + k, label, k == show, len(data.get(k) or [])) for k, label in tabs if data.get(k) or k in ("ready", show)]
     parts = ['<main class="posts">',
-             '<p class="none">Finished projects without a blog post. Write from the kit, then mark the card <b>published</b>.</p>',
+             '<p class="none">Finished projects without a blog post. Write one, then mark the card <b>published</b>.</p>',
              segmented("Show", chips)]
     if show == "ready":
         parts.append('<ul class="postlist">%s</ul>' % ("".join(row(x) for x in data["ready"]) or '<li class="none"><b>All Written Up</b> Every finished project has a post, or was skipped.</li>'))
@@ -1422,7 +1425,7 @@ def posts(ctx, data, cards, show="ready"):
     else:
         parts.append('<p class="none">Not writing about these for now. Reconsider puts one back.</p>'
                      '<ul class="garden-list plain">%s</ul>' % ("".join(
-                         '<li class="skiprow"><a href="/p/%s">%s</a> <a class="nlink" href="/p/%s/kit">kit</a>'
+                         '<li class="skiprow"><a href="/p/%s">%s</a> <a class="nlink" href="/p/%s/kit">write post</a>'
                          '<form class="skipform" method="post" action="/p/%s"><input type="hidden" name="post" value="none">'
                          '<button type="submit" class="quiet">Reconsider</button></form></li>'
                          % (quote(x["card"]["slug"]), e(x["card"]["title"]), quote(x["card"]["slug"]), quote(x["card"]["slug"]))

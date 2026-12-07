@@ -203,10 +203,10 @@ assert strip.count('class="nocard">no card<') == 2 and "Waiting on You" in strip
 assert strip.index("planner") < strip.index("helper"), "waiting on the owner first"
 assert modern.live_strip(cards, [], "off") == ""
 assert "No agents working right now." in modern.live_strip(cards, [], "ok")
-assert "Can't reach the workshop bus right now." in modern.live_strip(cards, [], "down")
+assert "Can't tell which agents are working right now." in modern.live_strip(cards, [], "down")
 assert "<b>" not in modern.live_strip(cards, [dict(live[1], note="<b>x</b>", agent="<b>")], "ok")
 badge = modern.claim_badge({"actor": "helper", "agent": "helper", "expires": None, "live": [live[1]]})
-assert badge == '<span class="chip claim live" title="Working now, on the workshop bus">helper now</span>', badge
+assert badge == '<span class="chip claim live" title="helper: Working (Edit)">helper now</span>', badge
 both = modern.claim_badge({"actor": "u", "agent": "helper", "expires": time.time() + 600, "live": [live[1]]})
 assert both.count('class="chip claim') == 1 and ("helper 10m" in both or "helper 9m" in both), both      # one badge per agent
 assert modern.claim_badge({"actor": "u", "agent": "kura", "expires": time.time() + 600}).startswith('<span class="chip claim">kura')
@@ -318,7 +318,7 @@ for url in ("nats://127.0.0.1:%d" % free_port(), "nats://127.0.0.1:%d" % silent.
         for _ in range(3):
             st, page, took = get("/now")
             assert st == 200 and took < 2, (url, st, took)
-            assert "Can't reach the workshop bus right now." in page and "Working on" in page, page[:3000]
+            assert "Can't tell which agents are working right now." in page and "Working on" in page, page[:3000]
             st, body, took = get("/api/now")
             assert st == 200 and took < 2 and json.loads(body)["live"] == [], (url, body[:200])
             time.sleep(0.3)

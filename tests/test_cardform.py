@@ -153,7 +153,8 @@ try:
     for name in ("title", "summary", "description", "stream", "area", "priority", "next", "due", "blocked_by", "dependsOn", "goal", "comment"):
         assert re.search(r'name="%s"' % name, html), name
     assert "<th>Summary</th>" not in html and "<th>Next</th>" not in html and "<th>Due</th>" not in html, "the form is on the page twice"
-    assert '<textarea name="description"' in html and "A stream is a project" in html
+    assert '<textarea name="description"' in html and "A stream is a project" not in html     # said once, on /streams
+    assert "A stream is a project" in page("/streams")
     desc = html[html.index('<section class="desc nbody">'):html.index("</section>", html.index('<section class="desc nbody">'))]
     assert "<script" not in desc and "alert" not in desc and "[[" not in desc and "two paper and Elsewhere" in desc, desc   # data, never code; [[links]] as plain text
     assert 'name="post"' not in html                                              # Post is for finished cards

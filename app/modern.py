@@ -411,8 +411,7 @@ def new_form(areas, streams=()):
             '<label>Area %s</label>'
             '<details class="newmore"><summary>More</summary>'
             '<label>Summary <input type="text" name="summary" maxlength="500" placeholder="one line, shown on the card"></label>'
-            '<label>Stream <input type="text" name="stream" maxlength="120" list="streams" placeholder="the project it belongs to">'
-            '<small>A stream is a project: cards that share one group together.</small></label>'
+            '<label>Stream <input type="text" name="stream" maxlength="120" list="streams" placeholder="the project it belongs to"></label>'
             '<label>Priority <select name="priority"><option value="">-</option><option value="1">High</option>'
             '<option value="2">Normal</option><option value="3">Low</option></select></label>'
             '<label>Description <textarea name="description" rows="4" placeholder="What is this? Plain Markdown, no headings."></textarea></label>'
@@ -824,7 +823,7 @@ def search_page(ctx, cards, q, claims=None):
         hits = filter_cards([c for c in cards if c.get("board")], {"q": [q.strip()]}, claims)
         hits.sort(key=lambda c: (q.strip().lower() not in c["title"].lower(), order.get(c["board"], 9), sort_key(c)))
     if not q.strip():
-        body = '<p class="none"><b>Search Cards</b> Type in the search field above (or press /).</p>'
+        body = '<p class="none"><b>Search Cards</b></p>'
     elif not hits:
         body = '<p class="none"><b>No Matching Cards</b> Nothing on the board mentions &ldquo;%s&rdquo;.</p>' % e(q)
     else:
@@ -1053,8 +1052,7 @@ def edit_form(ctx, card, description="", areas=()):
         '<label>Title <input type="text" name="title" value="%s" maxlength="120" required></label>'
         '<label>Summary <input type="text" name="summary" value="%s" maxlength="500" placeholder="one line, shown on the card"></label>'
         '<label>Description <textarea name="description" rows="6" placeholder="What is this? Plain Markdown, no headings.">%s</textarea></label>'
-        '<label>Stream <input type="text" name="stream" value="%s" list="streams" placeholder="the project it belongs to">'
-        '<small>A stream is a project: cards that share one group together.</small></label>'
+        '<label>Stream <input type="text" name="stream" value="%s" list="streams" placeholder="the project it belongs to"></label>'
         '<label>Area <select name="area">%s</select><small>The swimlane it sits in.</small></label>'
         '<label>Priority <select name="priority">%s</select></label>'
         '<label>Next <input type="text" name="next" value="%s"></label>'
@@ -1143,13 +1141,13 @@ def archived(ctx, cards, activity=None, closeouts=None):
 def share(ctx, cards, title="", url="", text="", lanes=()):
     opts = "".join('<option value="%s"%s>%s</option>' % (e(l), " selected" if l == "projects" else "", e(l)) for l in lanes)
     body = ('<main class="detail share"><h1 class="ntitle">Capture</h1>'
-            '<p class="none">Saves a link as a Backlog card. Share to Konbini from your phone or browser.</p>'
+            '<p class="none">Share to Konbini from your phone or browser.</p>'
             '<form class="editform" method="post" action="/share">'
             '<label>Title <input type="text" name="title" value="%s" required></label>'
             '<label>Link <input type="text" name="url" value="%s"></label>'
             '<label>Notes <input type="text" name="text" value="%s"></label>'
             '<label>Area <select name="area">%s</select></label>'
-            '<div class="row"><button type="submit">Add to backlog</button></div></form></main>'
+            '<div class="row"><button type="submit">Add to Backlog</button></div></form></main>'
             % (e(title), e(url), e(text), opts))
     return page(ctx, "Capture", board_header(ctx, counts_of(cards), "Capture", "") + body, KANBAN_TABS, "board")
 

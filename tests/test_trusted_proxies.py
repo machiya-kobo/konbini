@@ -14,8 +14,8 @@ os.environ.update(KANBAN_BIND="127.0.0.1", KANBAN_AUTH="open", KANBAN_REPO=_tmp,
 import app  # noqa: E402
 
 assert app.trusted_proxies("") == () and app.trusted_proxies(None) == ()
-nets = app.trusted_proxies("10.210.4.2/32, fd00::/8 ,127.0.0.1")
-assert nets == (ipaddress.ip_network("10.210.4.2/32"), ipaddress.ip_network("fd00::/8"), ipaddress.ip_network("127.0.0.1/32"))
+nets = app.trusted_proxies("192.0.2.10/32, fd00::/8 ,127.0.0.1")
+assert nets == (ipaddress.ip_network("192.0.2.10/32"), ipaddress.ip_network("fd00::/8"), ipaddress.ip_network("127.0.0.1/32"))
 for bad in ("nonsense", "10.0.0.0/33", "10.0.0.1;10.0.0.2"):
     try:
         app.trusted_proxies(bad)
@@ -23,7 +23,7 @@ for bad in ("nonsense", "10.0.0.0/33", "10.0.0.1;10.0.0.2"):
     except SystemExit as exc:
         assert "KANBAN_TRUSTED_PROXIES" in str(exc), exc
 assert app.peer_trusted("10.1.2.3", ()) is True                                    # none set: every peer, as before
-assert app.peer_trusted("10.210.4.2", nets) and not app.peer_trusted("10.210.4.3", nets)
+assert app.peer_trusted("192.0.2.10", nets) and not app.peer_trusted("192.0.2.11", nets)
 assert app.peer_trusted("::ffff:127.0.0.1", nets) and app.peer_trusted("fd00::1", nets)    # an IPv4 peer seen through IPv6
 assert app.peer_trusted("fe80::1%eth0", app.trusted_proxies("fe80::/10"))          # a scope id is not part of the address
 assert not app.peer_trusted("", nets) and not app.peer_trusted("not an address", nets)
@@ -48,11 +48,11 @@ def refused(r):
 
 
 assert refused(boot(KANBAN_BIND="0.0.0.0")), "tailscale mode (the default) on a public bind"
-assert boot(KANBAN_BIND="0.0.0.0", KANBAN_TRUSTED_PROXIES="10.210.4.2/32").returncode == 0
+assert boot(KANBAN_BIND="0.0.0.0", KANBAN_TRUSTED_PROXIES="192.0.2.10/32").returncode == 0
 assert boot(KANBAN_BIND="127.0.0.1").returncode == 0 and boot(KANBAN_BIND="::1").returncode == 0     # behind `tailscale serve`
 assert boot(KANBAN_BIND="0.0.0.0", KANBAN_AUTH="open").returncode == 0                # open reads no header
 assert refused(boot(KANBAN_BIND="0.0.0.0", KANBAN_BIND_BEHIND_PROXY="1", **NOGON)), "nogon with its tailscale fallback"
-assert boot(KANBAN_BIND="0.0.0.0", KANBAN_BIND_BEHIND_PROXY="1", KANBAN_TRUSTED_PROXIES="10.210.4.2/32", **NOGON).returncode == 0
+assert boot(KANBAN_BIND="0.0.0.0", KANBAN_BIND_BEHIND_PROXY="1", KANBAN_TRUSTED_PROXIES="192.0.2.10/32", **NOGON).returncode == 0
 assert boot(KANBAN_BIND="0.0.0.0", KANBAN_BIND_BEHIND_PROXY="1", KANBAN_AUTH_FALLBACK="none", **NOGON).returncode == 0   # no header read
 r = boot(KANBAN_BIND="127.0.0.1", KANBAN_TRUSTED_PROXIES="not-an-address")
 assert r.returncode != 0 and "not an address or network" in r.stderr, r.stderr[-300:]

@@ -243,7 +243,7 @@ Shiori's look, shared with every Machiya app (the style guide, vaultkit 0.26.2):
 ## 0.17.0
 
 - **`KANBAN_TRUSTED_PROXIES`** (addresses or CIDRs, comma-separated): an identity header (`Tailscale-User-Login` and Tailscale's others, `Remote-User`, `KANBAN_AUTH_HEADER`) counts only on a connection from one of them. From any other peer it is dropped before the board reads it, so the request is anonymous. Without it a peer on the same network as the board could claim to be anyone.
-- **Breaking:** a mode that believes the header (`KANBAN_AUTH=tailscale` or `header`, or `hister` with its `tailscale` fallback) on a bind that isn't loopback now refuses to start without `KANBAN_TRUSTED_PROXIES`. Bind `127.0.0.1` behind `tailscale serve`, name the proxy (a sidecar's address, like `10.210.4.2/32`), or set `KANBAN_AUTH_FALLBACK=none` in hister mode. `0.0.0.0/0` trusts every peer, which is what an unset setting meant before.
+- **Breaking:** a mode that believes the header (`KANBAN_AUTH=tailscale` or `header`, or `hister` with its `tailscale` fallback) on a bind that isn't loopback now refuses to start without `KANBAN_TRUSTED_PROXIES`. Bind `127.0.0.1` behind `tailscale serve`, name the proxy (a sidecar's address, like `192.0.2.10/32`), or set `KANBAN_AUTH_FALLBACK=none` in hister mode. `0.0.0.0/0` trusts every peer, which is what an unset setting meant before.
 
 ## 0.16.0
 

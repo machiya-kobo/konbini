@@ -132,7 +132,7 @@ def trusted_proxies(value):
         try:
             out.append(ipaddress.ip_network(part, strict=False))
         except ValueError:
-            raise SystemExit("konbini: KANBAN_TRUSTED_PROXIES: %r is not an address or network (like 10.210.4.2/32)" % part)
+            raise SystemExit("konbini: KANBAN_TRUSTED_PROXIES: %r is not an address or network (like 192.0.2.10/32)" % part)
     return tuple(out)
 
 
@@ -155,7 +155,7 @@ def check_trusted_proxies(headers_matter, bind, proxies):
         raise SystemExit(
             "konbini: this mode trusts the Tailscale-User-Login header (KANBAN_AUTH=tailscale or header, or nogon with its "
             "tailscale fallback), but the board listens on %s, so any peer that reaches the port could send it. Set "
-            "KANBAN_TRUSTED_PROXIES to the address of the proxy in front of it (like 10.210.4.2/32; 0.0.0.0/0 trusts every "
+            "KANBAN_TRUSTED_PROXIES to the address of the proxy in front of it (like 192.0.2.10/32; 0.0.0.0/0 trusts every "
             "peer), set KANBAN_AUTH_FALLBACK=none, or bind 127.0.0.1 behind `tailscale serve`." % bind)
 
 

@@ -3,6 +3,11 @@
 Konbini follows [SemVer](https://semver.org). Before 1.0, a new feature, a changed default or setting, or a changed
 API field is a minor bump; a fix, wording or internal change is a patch.
 
+## 0.33.1
+
+- The example address in `KANBAN_TRUSTED_PROXIES` errors and in the settings docs is a documentation address (`192.0.2.10/32`).
+- vaultkit 0.43.0 → 0.43.1: the same in its own address errors.
+
 ## 0.33.0
 
 Copy about your task, and nothing on the page that doesn't carry something (the owner's picks from a UI review, 2026-12-06).

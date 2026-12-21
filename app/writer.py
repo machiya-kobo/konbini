@@ -830,9 +830,14 @@ class Writer:
     def order(self, slugs, column, actor, agent, areas=None, origin=None, via=""):
         """Set rank 10, 20, ... for cards in display order (drag and drop). origin: {slug: the column the page showed it in}:
         a card that is somewhere else now (moved by someone meanwhile) is left alone, so a stale drag can't move a done card
-        back. Returns the slugs it skipped."""
-        skipped = []
+        back. A card that can't be changed (its note is broken, or gone) is skipped too, and the rest are still ordered.
+        Returns (the slugs it skipped, {slug: why} for those that couldn't be changed)."""
+        column = str(column or "").lower()
+        if column and column not in COLUMNS:
+            raise WriteError(422, "board must be one of " + ", ".join(COLUMNS))
+        skipped, failed = [], {}
         with self.lock:
+            self.check_events()
             for i, slug in enumerate(slugs):
                 card = self.store.card(slug)
                 if not card:
@@ -844,8 +849,12 @@ class Writer:
                 if column and card["board"] != column:
                     fields["board"] = column
                 if card.get("rank") != fields["rank"] or "board" in fields:
-                    self.update(slug, fields, actor, agent, areas=areas, via=via)
-        return skipped
+                    try:
+                        self.update(slug, fields, actor, agent, areas=areas, via=via)
+                    except WriteError as err:
+                        skipped.append(slug)
+                        failed[slug] = err.message
+        return skipped, failed
 
     def create(self, fields, actor, agent, areas=None, via=""):
         cid = client_id(fields.get("client_id"))

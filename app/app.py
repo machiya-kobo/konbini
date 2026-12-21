@@ -965,8 +965,8 @@ def make_handler(listener):
                     if not isinstance(slugs, list) or not all(isinstance(x, str) for x in slugs) or len(slugs) > 500:
                         raise WriteError(422, "slugs must be a list of card slugs")
                     origin = data.get("from") if isinstance(data.get("from"), dict) else None
-                    skipped = writer.order(slugs, data.get("board"), actor, agent, areas=areas, via=via, origin=origin)
-                    self.send_json(200, {"ok": True, "skipped": skipped})
+                    skipped, failed = writer.order(slugs, data.get("board"), actor, agent, areas=areas, via=via, origin=origin)
+                    self.send_json(200, dict({"ok": True, "skipped": skipped}, **({"failed": failed} if failed else {})))
                 # HTML forms (no JavaScript needed)
                 elif self.command == "POST" and path == "/move":
                     writer.update(data.get("slug", ""), {"board": data.get("board")}, actor, agent, areas=areas, via=via)
@@ -991,48 +991,50 @@ def make_handler(listener):
                     # mapping a legacy repo: line gave). Applied to the card as it is now, like the tag chips, so a page
                     # left open doesn't undo a change made meanwhile.
                     slug = path.split("/")[2]
-                    card = store.card(slug)
-                    if not card:
-                        raise WriteError(404, "not found")
-                    remove = str(data.get("remove") or "").strip().lower()
-                    repos = [r for r in card.get("repos") or [] if r.lower() != remove]
-                    add = [r for r in str(data.get("add") or "").replace(" ", ",").split(",") if r.strip()]
-                    writer.update(slug, {"repos": repos + add}, actor, agent, areas=areas, via=via)
+                    with writer.lock:
+                        card = store.card(slug)
+                        if not card:
+                            raise WriteError(404, "not found")
+                        remove = str(data.get("remove") or "").strip().lower()
+                        repos = [r for r in card.get("repos") or [] if r.lower() != remove]
+                        add = [r for r in str(data.get("add") or "").replace(" ", ",").split(",") if r.strip()]
+                        writer.update(slug, {"repos": repos + add}, actor, agent, areas=areas, via=via)
                     self.send(302, "", "text/plain", headers=[("Location", "/p/" + slug)])
                 elif self.command == "POST" and path.startswith("/p/"):
                     slug = path[3:]
-                    card = store.card(slug)
-                    if not card:
-                        raise WriteError(404, "not found")          # no orphan note for a card that doesn't exist
                     # Only what you changed is saved: the form carries each field as it was drawn (o_<name>), and a field
                     # you changed that somebody else changed meanwhile is refused (a card page open for an hour must not
                     # revert what an agent wrote in the meantime).
-                    now = dict(modern.form_values(card, writer.description(card)), board=card.get("board") or "")   # o_board: a move made offline
-                    fields = {}
-                    for k in ("board", "status", "next", "blocked_by", "waiting", "priority", "post", "post_url", "dependsOn", "stream",
-                              "goal", "due", "title", "summary", "description", "area"):
-                        if k not in data:
-                            continue
-                        value = str(data[k] if data[k] is not None else "").replace("\r\n", "\n")   # a browser posts CRLF
-                        orig = data.get("o_" + k)
-                        if isinstance(orig, str):
-                            orig = orig.replace("\r\n", "\n")
-                        if orig is None:                            # no original (a quick-move form, an old page): only a real change
-                            if k not in now or value != now[k]:
+                    # One lock from the comparison to the write, so a change that lands in between is seen, not overwritten.
+                    with writer.lock:
+                        card = store.card(slug)
+                        if not card:
+                            raise WriteError(404, "not found")      # no orphan note for a card that doesn't exist
+                        now = dict(modern.form_values(card, writer.description(card)), board=card.get("board") or "")   # o_board: a move made offline
+                        fields = {}
+                        for k in ("board", "status", "next", "blocked_by", "waiting", "priority", "post", "post_url", "dependsOn", "stream",
+                                  "goal", "due", "title", "summary", "description", "area"):
+                            if k not in data:
+                                continue
+                            value = str(data[k] if data[k] is not None else "").replace("\r\n", "\n")   # a browser posts CRLF
+                            orig = data.get("o_" + k)
+                            if isinstance(orig, str):
+                                orig = orig.replace("\r\n", "\n")
+                            if orig is None:                            # no original (a quick-move form, an old page): only a real change
+                                if k not in now or value != now[k]:
+                                    fields[k] = data[k]
+                            elif value != orig:
+                                if now.get(k, orig) != orig:
+                                    raise WriteError(409, "%s changed since you opened this page (now: %s); reload and try again"
+                                                     % (k, (now[k] or "empty")[:80]), code="version_conflict")
                                 fields[k] = data[k]
-                        elif value != orig:
-                            if now.get(k, orig) != orig:
-                                raise WriteError(409, "%s changed since you opened this page (now: %s); reload and try again"
-                                                 % (k, (now[k] or "empty")[:80]), code="version_conflict")
-                            fields[k] = data[k]
-                    if str(data.get("outcome") or "") == "wontdo" and fields.get("board") == "archived":
-                        fields["outcome"], fields["reason"] = "wontdo", data.get("reason") or ""
-                    if fields:
-                        writer.update(slug, fields, actor, agent, areas=areas, via=via)
-                    comment = str(data.get("comment") or "").strip()
-                    cid = client_id(data.get("client_id"))
-                    if comment:                                     # after the update validated: a failed save adds no duplicate
-                        with writer.lock:
+                        if str(data.get("outcome") or "") == "wontdo" and fields.get("board") == "archived":
+                            fields["outcome"], fields["reason"] = "wontdo", data.get("reason") or ""
+                        if fields:
+                            writer.update(slug, fields, actor, agent, areas=areas, via=via)
+                        comment = str(data.get("comment") or "").strip()
+                        cid = client_id(data.get("client_id"))
+                        if comment:                                     # after the update validated: a failed save adds no duplicate
                             if not (cid and writer.store.event_by_client(cid)):     # nor does a retry of one that was saved
                                 writer.event(slug, "comment", actor, agent, via, body=comment[:2000], client_id=cid)
                                 writer.touch(slug, slug + " (note)")

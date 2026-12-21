@@ -3,6 +3,18 @@
 Konbini follows [SemVer](https://semver.org). Before 1.0, a new feature, a changed default or setting, or a changed
 API field is a minor bump; a fix, wording or internal change is a patch.
 
+## 0.33.2
+
+Security fixes for what the board writes. Update if anyone but you can write to your vault or your board.
+
+- **One bad note can't stop the board.** A note whose frontmatter can't be read, whatever is wrong with it, is skipped, logged and listed in `/api/status` (`sync.broken`). The rest is indexed and every page answers. A card whose frontmatter uses YAML aliases is skipped the same way.
+- **The board never writes a note it can't read.** Every new or edited note is parsed before it is saved, and refused (422) if it wouldn't read back as meant. A title that looks like a date but isn't one is quoted. Replacing a summary of several paragraphs replaces all of it.
+- **No card is named after an AI agent's instructions.** `CLAUDE`, `CLAUDE.local`, `AGENTS` and `GEMINI` are refused as a new card's name (422).
+- **Agent names in any language.** `X-Agent` is read as UTF-8, and characters a note can't hold are dropped, so a create that answers 201 always has its card.
+- **No write follows a symbolic link**, in the event log, `.gitattributes` or a replay. Konbini sets `core.symlinks=false` in its clone when it starts; clone with `git clone -c core.symlinks=false`. If the event log is a link, changes are refused (503) until it's a file again.
+- **With Nogon sign-in, only a signed-in browser is you.** A new `area/*` lane, or a tag created by confirming it, takes a browser sign-in, or your Tailscale login while sign-in is down. A room token or an app keeps everything else, `new_topics` included. One that names no agent, or calls itself `web`, is recorded as `token` or `app`.
+- **Events say how the caller got in:** a new `via` field (`nogon`, `token`, `app`, `tailscale`, …). Older events don't have it.
+
 ## 0.33.1
 
 - The example address in `KANBAN_TRUSTED_PROXIES` errors and in the settings docs is a documentation address (`192.0.2.10/32`).

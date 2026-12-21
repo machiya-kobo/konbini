@@ -75,5 +75,5 @@ plan = " ".join(r[3] for r in store.db.execute("EXPLAIN QUERY PLAN SELECT data F
 assert "events_card_ts" in plan, plan
 plan = " ".join(r[3] for r in store.db.execute("EXPLAIN QUERY PLAN SELECT data FROM events WHERE json_extract(data, '$.client_id') = ?", ("abc",)))
 assert "events_client" in plan, plan
-assert store.event_by_client("abc")["card"] == "lantern" and store.count() == 10
+assert store.event_by_client("abc", "note")["card"] == "lantern" and store.count() == 10
 print("perf tests: all passed")

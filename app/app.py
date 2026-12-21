@@ -77,7 +77,7 @@ import bus
 from garden import Garden
 from store import Store
 from timeline import TZ, Timeline, today
-from writer import NAMED, WriteError, Writer, agent_label, client_id, nameless
+from writer import NAMED, WriteError, Writer, agent_label, client_id, nameless, note_type
 
 TAILNET_PORT = int(os.environ.get("KANBAN_TAILNET_PORT", "8081"))
 TAILNET_USERS = set(filter(None, os.environ.get("KANBAN_TAILNET_USERS", "").split(",")))
@@ -942,11 +942,11 @@ def make_handler(listener):
                     text = str(data.get("body") or "").strip()
                     if not text:
                         raise WriteError(422, "body is required")
-                    cid = client_id(data.get("client_id"))
+                    cid, etype = client_id(data.get("client_id")), note_type(data.get("type"))
                     with writer.lock:
-                        ev = writer.store.event_by_client(cid) if cid else None    # a retry: already written
+                        ev = writer.store.event_by_client(cid, etype, slug) if cid else None    # a retry: already written
                         if not ev:
-                            ev = writer.event(slug, str(data.get("type") or "comment")[:20], actor, agent, via, body=text[:2000],
+                            ev = writer.event(slug, etype, actor, agent, via, body=text[:2000],
                                               client_id=cid)
                             writer.touch(slug, slug + " (note)")
                     self.send_json(201, ev)
@@ -1035,7 +1035,7 @@ def make_handler(listener):
                         comment = str(data.get("comment") or "").strip()
                         cid = client_id(data.get("client_id"))
                         if comment:                                     # after the update validated: a failed save adds no duplicate
-                            if not (cid and writer.store.event_by_client(cid)):     # nor does a retry of one that was saved
+                            if not (cid and writer.store.event_by_client(cid, "comment", slug)):     # nor does a retry of one that was saved
                                 writer.event(slug, "comment", actor, agent, via, body=comment[:2000], client_id=cid)
                                 writer.touch(slug, slug + " (note)")
                     self.back("/p/" + slug)

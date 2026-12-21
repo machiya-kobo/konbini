@@ -94,6 +94,19 @@ def repo_list(value):
     return out
 
 
+# Event types only the board writes (Niwa reads the garden's from the same log): a caller's note can't claim one, or the
+# history, the calendar and the roundups would show something that never happened.
+BOARD_EVENTS = ("create", "move", "edit", "topic_created", "publish", "unpublish", "garden", "suggest", "unsuggest")
+
+
+def note_type(value):
+    """The type of a caller's own event: "comment" unless it names another that isn't the board's."""
+    etype = one_line(value, 20) or "comment"
+    if plain_name(etype) in BOARD_EVENTS:
+        raise WriteError(422, "the board writes %s events itself; send a comment" % etype)
+    return etype
+
+
 CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}\Z")
 
 
@@ -860,8 +873,8 @@ class Writer:
         cid = client_id(fields.get("client_id"))
         with self.lock:
             if cid:                     # a retry of a create whose answer was lost (an outbox): the card it made
-                done = self.store.event_by_client(cid)
-                if done and done.get("type") == "create" and self.store.card(done["card"]):
+                done = self.store.event_by_client(cid, "create")
+                if done and self.store.card(done["card"]):
                     return self.store.card(done["card"])
             self.check_events()
             # Text that ends up in a note is one line of plain text: a newline in a summary could write a bare "=======" (a

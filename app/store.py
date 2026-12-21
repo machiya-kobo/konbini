@@ -500,11 +500,14 @@ class Store:
             self.db.execute("INSERT INTO events (ts, card, type, actor, data) VALUES (?, ?, ?, ?, ?)",
                             (ev["ts"], ev["card"], ev["type"], ev.get("actor", ""), json.dumps(ev)))
 
-    def event_by_client(self, cid):
-        """The event a client's own id (client_id) was recorded with, or None: a retry is not done twice."""
+    def event_by_client(self, cid, etype, card=None):
+        """The event of this type (on this card) that a client's own id (client_id) was recorded with, or None: a retry is
+        not done twice, and an id used again for something else is not a retry."""
+        sql, args = "SELECT data FROM events WHERE json_extract(data, '$.client_id') = ? AND type = ?", [cid, etype]
+        if card is not None:
+            sql, args = sql + " AND card = ?", args + [card]
         with self.lock:
-            row = self.db.execute("SELECT data FROM events WHERE json_extract(data, '$.client_id') = ? LIMIT 1",
-                                  (cid,)).fetchone()
+            row = self.db.execute(sql + " LIMIT 1", args).fetchone()
         return json.loads(row[0]) if row else None
 
     def events(self, card=None, limit=50, since=None, until=None, etype=None):

@@ -104,6 +104,13 @@ try:
         assert status == 409 and out["code"] == "unknown_tag" and "new_topics" in out["error"], (status, out)
         assert call(port, "PATCH", "/api/cards/" + slug, cred, {"tags_add": ["area/unknown"]}, X_Agent="pm@vm")[0] == 403
         assert note(cred)[0] == 403
+        # the note says who made it: never "web" for a token or an app, named that or not named at all
+        for n, headers in enumerate((PAGE, dict(PAGE, X_Agent="web"), {"X_Agent": "WEB"})):
+            title = "Unnamed %s %d" % (via, n)
+            status, card = call(port, "POST", "/api/cards", cred, {"title": title, "area": "projects"}, **headers)
+            assert status == 201, (status, card)
+            made_by = [l for l in open(d + "/Projects/%s.md" % title).read().replace('"', "").splitlines() if l.startswith("created_by:")]
+            assert made_by == ["created_by: owner@example.com (%s)" % via], made_by
     # events from before `via` are read, and the roundup names neither a token nor an app without a label
     evs = call(port, "GET", "/api/cards/kura/events", BROWSER)[1]["events"]
     assert "via" not in evs[-1] and evs[-1]["body"] == "before via" and all(e.get("via") for e in evs[:-1]), evs[-2:]

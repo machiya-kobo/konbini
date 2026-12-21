@@ -84,7 +84,8 @@ You should see ten cards across the columns. Ctrl-C stops it; `rm -rf demo-vault
 ### Next
 
 - **Script it:** [`pm`, the command line](docs/pm.md), and [a quick check](docs/install.md#check-it-and-drive-it-with-pm).
-- **Use your own vault:** point `KANBAN_REPO` at a clone of it ([what Konbini reads and writes](docs/vault-layout.md)).
+- **Use your own vault:** point `KANBAN_REPO` at a clone of it, made with
+  `git clone -c core.symlinks=false` ([what Konbini reads and writes](docs/vault-layout.md)).
 - **Let more people in:** Tailscale, sign-in or Nogon accounts ([access](docs/access.md)).
 - **Run it in a container or on the BSDs:** [install guide](docs/install.md).
 - **Run the whole stack:** [Machiya's Quickstart](https://github.com/machiya-kobo/machiya#quickstart).

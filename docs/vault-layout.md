@@ -37,6 +37,10 @@ vault works as it is.
   robot emoji (🤖, the triage agent's: incidents track those). Such a row that links a card still counts for it.
   With `KANBAN_BUS_URL` set ([settings](settings.md#agents-now)), Agents Now at the top lists the agents working
   right now and their cards; an agent on a card counts for it like a claim.
+- **Symbolic links.** Konbini never reads or writes through one. It sets `core.symlinks=false` in its clone when it
+  starts, so git checks a committed link out as a small plain file. Clone with `git clone -c core.symlinks=false` to
+  have it from the first checkout. If the board's event log becomes a link, changes are refused (503) until it's a
+  file again.
 - **Blog tags.** An optional `.board/kit.json` maps a card's topics and area onto your blog's tags and categories
   (`tag_synonyms`, `area_category`, `default_category`, `ignore_tags`, `ignore_categories`). Without it, the blog's own
   tags and categories drive the kit.

@@ -28,7 +28,7 @@ import unicodedata
 
 import yaml
 
-from vaultkit.notes import safe_path
+from vaultkit.notes import read_file, safe_path
 from store import (note_front, read_front, tags_of, COLUMNS, CONFLICT_RE, FRONT_RE, GIT_SCOPE, PRIORITY_NAMES, PRIORITY_WORDS,
                    VAULT, parse_note, repo_name, slugify)
 
@@ -384,6 +384,24 @@ def version_of(text):
     return hashlib.sha1((m.group(1) if m else "").encode()).hexdigest()[:12]
 
 
+# -- symbolic links ---------------------------------------------------------
+# Whoever can push to the vault can commit a link; the board never writes to one or through one.
+
+def tree_links(listing):
+    """The symbolic links (mode 120000) in `git ls-files -s -z` or `git ls-tree -r -z` output -> a set of paths."""
+    return {entry.partition("\t")[2] for entry in listing.split("\0") if entry.startswith("120000 ")}
+
+
+def under(rel, links):
+    """Whether rel is one of the links, or lies below one."""
+    parts = rel.split("/")
+    return any("/".join(parts[:i]) in links for i in range(1, len(parts) + 1)) if links else False
+
+
+def events_file(now):
+    return ".board/events/%s.jsonl" % now.strftime("%Y-%m")
+
+
 # -- writer ---------------------------------------------------------------
 
 class Writer:
@@ -397,6 +415,7 @@ class Writer:
         self.last_verify = time.time()
         self.error = ""
         self.drift = ""
+        self._links = None          # the paths git has as symbolic links: see links()
         self.dropped = []           # [(time, text)]: board edits a replay couldn't merge (shown on the board for a day)
 
     # paths
@@ -405,9 +424,46 @@ class Writer:
         """The path of a note under the vault folder: relative, no `..`, and no symlink on the way (vaultkit.notes.safe_path),
         so a write never lands outside the vault or on a file a link points at."""
         try:
-            return safe_path(os.path.join(self.repo, VAULT), rel)
+            path = safe_path(os.path.join(self.repo, VAULT), rel)
         except ValueError:
             raise WriteError(422, "that note path isn't allowed")
+        if under(os.path.join(VAULT, rel), self.links()):
+            raise WriteError(422, "that note is a symbolic link in git; the board doesn't write to it")
+        return path
+
+    def links(self):
+        """The paths git has as symbolic links. With core.symlinks=false (plain_links) one is checked out as a small plain
+        file, so asking the file system isn't enough: writing to it would commit a changed link."""
+        if self._links is None:
+            code, out = self.store._probe("ls-files", "-s", "-z")
+            self._links = tree_links(out) if code == 0 else set()
+        return self._links
+
+    def plain_links(self):
+        """core.symlinks=false for the board's clone: git checks a committed link out as a plain file from now on, so
+        nothing the board reads or writes can lead outside it. Links already checked out stay, and are never followed."""
+        if self.store._probe("config", "--get", "core.symlinks")[1].strip() != "false":
+            self.store.git("config", "core.symlinks", "false")
+
+    def repo_path(self, rel):
+        """The path of one of the board's own files (.board/..., .gitattributes), or of a file a replay puts back: inside
+        the clone, with no symbolic link on the way. 503 for one: somebody has to look at the repository."""
+        path = os.path.realpath(self.repo)
+        for part in rel.split("/"):
+            path = os.path.join(path, part)
+            if part in ("", ".", "..") or os.path.islink(path):
+                raise WriteError(503, "%s is a symbolic link; the board doesn't write through it" % rel)
+        if under(rel, self.links()):
+            raise WriteError(503, "%s is a symbolic link; the board doesn't write through it" % rel)
+        return path
+
+    def append(self, rel, text):
+        """Add text at the end of one of the board's own files, making it if need be."""
+        path = self.repo_path(rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o666)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(text)
 
     def read(self, rel):
         with open(self.full(rel), encoding="utf-8") as f:
@@ -417,7 +473,9 @@ class Writer:
         """Write a note by making a new file beside it and renaming it over the note. The new file's name is made for
         this write and created exclusively (O_EXCL), so a link planted at a predictable name can't send the write
         elsewhere; it keeps the note's permissions; a failed write leaves no stray file."""
-        path = self.full(rel)
+        self.replace_file(self.full(rel), text)
+
+    def replace_file(self, path, text):
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix="." + os.path.basename(path) + ".", suffix=".kanban-tmp")
         try:
             try:
@@ -438,6 +496,10 @@ class Writer:
 
     # events
 
+    def check_events(self):
+        """Before a change: its event can be written, so a note never changes without its history."""
+        self.repo_path(events_file(datetime.datetime.now(datetime.timezone.utc)))
+
     def event(self, slug, etype, actor, agent, **data):
         with self.lock:             # a line appended while a pull rebases or resets could be thrown away with the tree
             now = datetime.datetime.now(datetime.timezone.utc)
@@ -446,10 +508,7 @@ class Writer:
             ev.update({k: v for k, v in data.items() if v not in (None, "", [], {})})
             line = NOT_TEXT.sub("", json.dumps(ev, ensure_ascii=False))
             ev = json.loads(line)
-            d = os.path.join(self.repo, ".board", "events")
-            os.makedirs(d, exist_ok=True)
-            with open(os.path.join(d, now.strftime("%Y-%m") + ".jsonl"), "a", encoding="utf-8") as f:
-                f.write(line + "\n")
+            self.append(events_file(now), line + "\n")
             self.store.add_event(ev)
             return ev
 
@@ -499,6 +558,7 @@ class Writer:
             card = self.store.card(slug)
             if not card:
                 raise WriteError(404, "not found")
+            self.check_events()
             text = self.read(card["path"])
             if note_front(text) is None:    # broken since it was indexed (a phone edit, say): yaml would raise below
                 raise WriteError(422, "the note's frontmatter is not valid YAML")
@@ -723,6 +783,7 @@ class Writer:
                 done = self.store.event_by_client(cid)
                 if done and done.get("type") == "create" and self.store.card(done["card"]):
                     return self.store.card(done["card"])
+            self.check_events()
             # Text that ends up in a note is one line of plain text: a newline in a summary could write a bare "=======" (a
             # Markdown heading underline, and a git conflict marker to the export, which then refused every batch).
             for key in ("title", "summary", "area", "project", "stream"):
@@ -817,12 +878,13 @@ class Writer:
                               "-c", "commit.gpgsign=false", *args)
 
     def ensure_gitattributes(self):
-        path = os.path.join(self.repo, ".gitattributes")
         line = ".board/events/*.jsonl merge=union"
-        existing = open(path).read() if os.path.exists(path) else ""
-        if line not in existing:
-            with open(path, "a") as f:
-                f.write(("" if existing.endswith("\n") or not existing else "\n") + line + "\n")
+        try:
+            existing = read_file(self.repo_path(".gitattributes")) or ""
+            if line not in existing:
+                self.append(".gitattributes", ("" if existing.endswith("\n") or not existing else "\n") + line + "\n")
+        except WriteError as err:       # a link: a merge of two event logs is then left to replay()
+            self.store.note_once("gitattributes", err.message)
 
     def dirty(self):
         return bool(self.store.git("status", "--porcelain", "--", GIT_SCOPE, ".board", ".gitattributes").strip())
@@ -903,6 +965,7 @@ class Writer:
                     return False
         else:
             self.git("merge", "-q", "--ff-only", upstream)
+        self._links = None
         after = self.store.git("rev-parse", "HEAD").strip()
         if after != before:
             self.store.rebuild()
@@ -917,13 +980,19 @@ class Writer:
         if not base or not ours:
             return False
         names = [n for n in self.store.git("diff", "--name-only", "-z", base, ours).split("\0") if n]
+        links = tree_links(self.store.git("ls-tree", "-r", "-z", upstream))
+        if any(rel.startswith(".board/") and under(rel, links) for rel in names):
+            print("sync: replay: the event log is a symbolic link upstream; nothing replayed", flush=True)
+            return False                # the board's commits stay here, unpushed: its history isn't dropped
         subjects = [l for l in self.store.git("log", "--format=%s", "%s..%s" % (base, ours)).splitlines() if l]
         merged, notes = {}, []
         for rel in names:
             b, o, t = self.blob(base, rel), self.blob(ours, rel), self.blob(upstream, rel)
-            if rel.startswith(".board/events/") and rel.endswith(".jsonl"):
-                seen = set((b or "").splitlines()) | set((t or "").splitlines())
-                new = [l for l in (o or "").splitlines() if l not in seen]
+            if under(rel, links):
+                notes.append("%s: a symbolic link upstream; dropped the board's edit" % rel)
+            elif rel.startswith(".board/events/") and rel.endswith(".jsonl"):
+                seen = set((b or "").split("\n")) | set((t or "").split("\n"))     # not splitlines: a note's text may hold U+2028
+                new = [l for l in (o or "").split("\n") if l and l not in seen]
                 text = t or ""
                 merged[rel] = text + ("" if not text or text.endswith("\n") else "\n") + "".join(l + "\n" for l in new)
             elif rel == ".gitattributes":
@@ -945,11 +1014,11 @@ class Writer:
                 else:
                     merged[rel] = text
         self.git("reset", "-q", "--hard", upstream)
+        self._links = None
         for rel, text in merged.items():
-            path = os.path.join(self.repo, rel)
+            path = self.repo_path(rel)
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(text)
+            self.replace_file(path, text)
         if merged:
             self.git("add", "-A", "--", *merged.keys())
         if self.conflicted():

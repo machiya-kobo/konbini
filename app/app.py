@@ -1479,6 +1479,7 @@ if __name__ == "__main__":
         sys.exit(0)
     for line in auth_banner():
         print(line, flush=True)
+    writer.plain_links()
     share_objects()
     print("startup: %d cards indexed" % store.rebuild(), flush=True)
     threading.Thread(target=writer.worker, daemon=True).start()

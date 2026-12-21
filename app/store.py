@@ -386,15 +386,17 @@ class Store:
     def load_events(self):
         events = []
         d = os.path.join(self.repo, ".board", "events")
-        if os.path.isdir(d):
+        if os.path.isdir(d) and not os.path.islink(d) and not os.path.islink(os.path.dirname(d)):
             for name in sorted(os.listdir(d)):
                 if name.endswith(".jsonl"):
-                    with open(os.path.join(d, name), encoding="utf-8") as f:
-                        for line in f:
-                            try:
-                                events.append(json.loads(line))
-                            except ValueError:
-                                continue
+                    for line in (read_file(os.path.join(d, name)) or "").split("\n"):      # None: a link, or not a file
+                        try:
+                            ev = json.loads(line)
+                        except (ValueError, RecursionError):
+                            continue
+                        if isinstance(ev, dict) and all(isinstance(ev.get(k, ""), str) for k in ("ts", "card", "type")) \
+                                and isinstance(ev.get("actor"), (str, type(None))):
+                            events.append(ev)       # anything else isn't an event, and would stop the import
         events.sort(key=lambda e: e.get("ts", ""))
         return events
 

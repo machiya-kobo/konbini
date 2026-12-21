@@ -28,7 +28,7 @@ import time
 import yaml
 
 from vaultkit.notes import safe_path
-from store import (note_front, tags_of, COLUMNS, CONFLICT_RE, FRONT_RE, GIT_SCOPE, PRIORITY_NAMES, PRIORITY_WORDS,
+from store import (note_front, read_front, tags_of, COLUMNS, CONFLICT_RE, FRONT_RE, GIT_SCOPE, PRIORITY_NAMES, PRIORITY_WORDS,
                    VAULT, parse_note, repo_name, slugify)
 
 EXPORT_IDLE = int(os.environ.get("KANBAN_EXPORT_IDLE", "120"))
@@ -185,44 +185,103 @@ def set_lead(text, description):
 
 # -- frontmatter line editing ---------------------------------------------
 
+# What a double-quoted YAML string can't hold as it is (or folds, for the exotic line breaks): written as an escape.
+YAML_ESCAPE = re.compile("[\x7f-\x9f\u2028\u2029\ud800-\udfff\ufeff\ufffe\uffff]")
+
+
+def quoted(text):
+    """Text as a double-quoted YAML scalar (a JSON string is one)."""
+    return YAML_ESCAPE.sub(lambda m: "\\u%04x" % ord(m.group(0)), json.dumps(text, ensure_ascii=False))
+
+
+def reads_as(source, want):
+    """Whether a line of YAML loads as exactly `want`; whatever the parser raises is a no."""
+    try:
+        got = yaml.safe_load(source)
+        return type(got) is type(want) and got == want
+    except Exception:       # not only YAMLError: a day that doesn't exist is a ValueError
+        return False
+
+
+def is_date(text):
+    """YYYY-MM-DD, and a day the calendar has."""
+    try:
+        return bool(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text)) and bool(datetime.date.fromisoformat(text))
+    except ValueError:
+        return False
+
+
+def scalar_text(value):
+    return value.isoformat() if isinstance(value, datetime.date) else str(value)
+
+
 def yaml_scalar(value):
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (int, float)):
         return repr(value)
-    text = str(value)
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+    text = scalar_text(value)
+    if is_date(text):
         return text  # YAML date, like every note's date: field
-    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _./()+-]*", text) and not text.endswith(" "):
-        try:
-            if yaml.safe_load("k: " + text)["k"] == text:
-                return text
-        except yaml.YAMLError:
-            pass
-    return json.dumps(text, ensure_ascii=False)  # JSON strings are valid YAML
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _./()+-]*", text) and not text.endswith(" ") and reads_as("k: " + text, {"k": text}):
+        return text
+    return quoted(text)
 
 
 def list_item(value):
     """One block-list entry: a plain name (a repo) as it is when YAML reads it back as that same text, else quoted
     (dependsOn's links, and names YAML would read as a number, a date or a boolean)."""
     text = str(value)
-    if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*", text):
-        try:
-            if yaml.safe_load("- " + text) == [text]:
-                return text
-        except yaml.YAMLError:
-            pass
-    return json.dumps(text, ensure_ascii=False)
+    if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*", text) and reads_as("- " + text, [text]):
+        return text
+    return quoted(text)
+
+
+def tag_item(tag):
+    """A tag's line in the tags: list: as it is when it reads back the same, else quoted."""
+    return tag if reads_as("- " + tag, [tag]) else quoted(tag)
+
+
+def same(value, got):
+    """Whether what a note's frontmatter holds (got) is what the board meant to write (value)."""
+    if isinstance(value, list):
+        return isinstance(got, list) and [str(x) for x in got] == [str(x) for x in value]
+    if isinstance(value, (bool, int, float)):
+        return type(got) is type(value) and got == value
+    return isinstance(got, (str, datetime.date)) and scalar_text(got) == scalar_text(value)
+
+
+def check_front(text, want, tags=None, before=None):
+    """The last look at a note before it is written: its frontmatter parses, holds every value in `want` (None or "":
+    the key is gone) and these tags, and, when `before` is the frontmatter it had, nothing else changed. A note that
+    fails is refused (422), so it reaches neither the disk nor git. Returns the frontmatter."""
+    fm, why = read_front(text)
+    if fm is None:
+        raise WriteError(422, "not saved: the note's %s" % (why or "frontmatter would be lost"))
+    bad = [k for k, v in want.items() if not (k not in fm if v in (None, "", []) else same(v, fm.get(k)))]
+    if tags is not None and tags_of(fm) != tags:
+        bad.append("tags")
+    if before is not None:
+        mine = set(want) | ({"tags"} if tags is not None else set())
+        bad += [str(k) for k in set(before) | set(fm)
+                if k not in mine and (k not in fm or k not in before or repr(fm[k]) != repr(before[k]))]
+    if bad:
+        raise WriteError(422, "not saved: the note's frontmatter wouldn't read back as written (%s)" % ", ".join(sorted(bad)[:5]))
+    return fm
 
 
 def key_extent(lines, key):
-    """(start, end) of a top-level key and its indented continuation lines."""
+    """(start, end) of a top-level key and its continuation lines: indented ones, list items, and the empty lines
+    between them (a block scalar's paragraphs)."""
     for i, line in enumerate(lines):
         if re.match(r"^%s:(\s|$)" % re.escape(key), line):
-            j = i + 1
-            while j < len(lines) and (lines[j].startswith((" ", "\t")) or lines[j].startswith("- ")):
-                j += 1
-            return i, j
+            end = i + 1
+            for j in range(i + 1, len(lines)):
+                if lines[j].startswith((" ", "\t", "- ")) and lines[j].strip():
+                    end = j + 1
+                elif lines[j].strip():
+                    break
+            return i, end
     return None
 
 
@@ -230,6 +289,9 @@ def edit_front(text, scalars=None, tags=None):
     m = FRONT_RE.match(text)
     if not m:
         raise WriteError(422, "note has no frontmatter")
+    before = note_front(text)
+    if before is None:
+        raise WriteError(422, "the note's frontmatter is not valid YAML")
     lines = m.group(1).split("\n")
     for key, value in (scalars or {}).items():
         ext = key_extent(lines, key)
@@ -243,26 +305,20 @@ def edit_front(text, scalars=None, tags=None):
             lines.extend(new)
     if tags is not None:
         ext = key_extent(lines, "tags")
-        block = ["tags:"] + ["  - %s" % t for t in tags]
+        block = ["tags:"] + ["  - %s" % tag_item(t) for t in tags]
         if ext:
             lines[ext[0]:ext[1]] = block
         else:
             lines[1:1] = block
     inner = "\n".join(lines)
-    fm = yaml.safe_load(inner)
-    if not isinstance(fm, dict):
-        raise WriteError(500, "frontmatter edit produced invalid YAML")
-    start = text.index(m.group(1))
-    return text[:start] + inner + text[start + len(m.group(1)):]
+    start = m.start(1)
+    out = text[:start] + inner + text[m.end(1):]
+    check_front(out, scalars or {}, tags, before)
+    return out
 
 
 def note_tags(text):
-    m = FRONT_RE.match(text)
-    fm = yaml.safe_load(m.group(1)) if m else {}
-    tags = (fm or {}).get("tags") or []
-    if isinstance(tags, str):
-        tags = tags.replace(",", " ").split()
-    return [str(t).lstrip("#") for t in tags]
+    return [t for t in tags_of(note_front(text)) if t]
 
 
 def merge_note(base, ours, theirs):
@@ -294,7 +350,7 @@ def merge_note(base, ours, theirs):
                 return None             # both sides wrote the description: don't guess
             merged = set_lead(merged, do)
         return merged
-    except (WriteError, yaml.YAMLError):
+    except WriteError:
         return None
 
 
@@ -563,6 +619,8 @@ class Writer:
             text2 = edit_front(text, out, new_tags if new_tags != tags else None)
             if "description" in changes:
                 text2 = set_lead(text2, description)
+            if parse_note(text2, card["path"]) is None:     # its status: or type/project went meanwhile (an edit not indexed yet)
+                raise WriteError(409, "this note isn't a card any more", code="version_conflict")
             self.write_file(card["path"], text2)
             card2 = self.reindex(card["path"], slug)
 
@@ -680,23 +738,29 @@ class Writer:
             # A stub is written in the new schema (the Machiya frontmatter schema): status:, created:,
             # priority as a word, no status/* tag.
             today = datetime.date.today().isoformat()
-            lines = ["---", "title: " + yaml_scalar(title), "created: " + today, "tags:"]
-            lines += ["  - " + t for t in tags]
-            lines += ["aliases: []", "project: " + slug, "status: " + col]
             pr = fields.get("priority")
             pr = PRIORITY_WORDS.get(pr.strip().lower(), pr) if isinstance(pr, str) else pr
-            if pr in (1, 2, 3, "1", "2", "3"):
-                lines.append("priority: " + PRIORITY_NAMES[int(pr)])
-            if col == "wip":
-                lines.append("started: " + today)
-            if stream:
-                lines.append("stream: " + yaml_scalar(stream))
-            lines += ["summary: " + yaml_scalar(summary),
-                      "created_by: " + yaml_scalar("%s (%s)" % (actor, agent)),
-                      "updated: " + today, "publish: false", "---", "", "# " + title, ""]
+            front = {"title": title, "created": today, "tags": tags, "aliases": None, "project": slug, "status": col,
+                     "priority": PRIORITY_NAMES[int(pr)] if pr in (1, 2, 3, "1", "2", "3") else None,
+                     "started": today if col == "wip" else None, "stream": stream or None, "summary": summary,
+                     "created_by": "%s (%s)" % (actor, agent), "updated": today, "publish": False}
+            lines = ["---"]
+            for key, value in front.items():
+                if key == "tags":
+                    lines += ["tags:"] + ["  - " + tag_item(t) for t in tags]
+                elif key == "aliases":
+                    lines.append("aliases: []")
+                elif value is not None:
+                    lines.append("%s: %s" % (key, yaml_scalar(value)))
+            lines += ["---", "", "# " + title, ""]
             note_text = "\n".join(lines)
+            if description:
+                note_text = set_lead(note_text, description)
+            fm = check_front(note_text, {k: v for k, v in front.items() if v is not None and k not in ("tags", "summary")}, tags)
+            if not same(summary, fm.get("summary")) or (parse_note(note_text, rel) or {}).get("slug") != slug:
+                raise WriteError(422, "not saved: the new note wouldn't read back as a card")
             os.makedirs(os.path.dirname(self.full(rel)), exist_ok=True)
-            self.write_file(rel, set_lead(note_text, description) if description else note_text)
+            self.write_file(rel, note_text)
             card = self.reindex(rel, slug)
             self.event(slug, "create", actor, agent, path=rel, board=col, client_id=cid)
             self.topics_made(slug, made, actor, agent)
@@ -922,5 +986,5 @@ class Writer:
 
     def status(self):
         return {"pending": len(self.pending), "ahead": self.ahead(), "error": self.error, "verify": self.drift,
-                "broken": [{"path": p, "reason": r} for p, r in self.store.broken],
+                "broken": [{"path": p, "reason": r} for p, r in self.store.broken + self.store.unreadable],
                 "export_idle": EXPORT_IDLE, "export_max": EXPORT_MAX}

@@ -17,6 +17,7 @@ beside them.
 """
 import datetime
 import json
+import math
 import os
 import re
 import sqlite3
@@ -27,9 +28,52 @@ import time
 import yaml
 
 # Frontmatter, conflict markers, LiveSync conflict copies: shared with Kura and Niwa (vendored, see app/vaultkit/).
+import vaultkit.notes
 from vaultkit.front import (CONFLICT_RE, FRONT_RE, PHONE_CONFLICT, WIKILINK_RE, _str, _unlink,  # noqa: F401
-                            note_front, tags_of)
+                            load_yaml, tags_of)
 from vaultkit.notes import RACY_NS, read_file
+
+
+def plain(value):
+    """Raises for frontmatter that loads but can't be shown or stored: text UTF-8 has no bytes for (half of a surrogate
+    pair, from an escape) and numbers too long to print. Iterative: how deep it nests doesn't matter."""
+    stack = [value]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, dict):
+            stack.extend(v.keys())
+            stack.extend(v.values())
+        elif isinstance(v, (list, tuple, set)):
+            stack.extend(v)
+        else:
+            str(v).encode("utf-8")
+
+
+def read_front(text):
+    """(frontmatter dict or None, why it can't be read or ""). None with "" is a note without frontmatter, or with some
+    that isn't a mapping. Whatever the YAML parser raises (a day that doesn't exist is a ValueError, deep nesting a
+    RecursionError) makes this one note unreadable, never the whole board."""
+    m = FRONT_RE.match(text)
+    if not m:
+        return None, ""
+    try:
+        fm = load_yaml(m.group(1))
+        plain(fm)
+    except yaml.YAMLError:
+        return None, "frontmatter doesn't parse"
+    except Exception as exc:
+        return None, "frontmatter can't be read (%s)" % type(exc).__name__
+    return (fm if isinstance(fm, dict) else None), ""
+
+
+def note_front(text):
+    """vaultkit's note_front, for any broken frontmatter: the dict, or None."""
+    return read_front(text)[0]
+
+
+# read_notes (the calendar, the vault index) parses with the same guard, so a note the board skips can't fail those pages.
+vaultkit.notes.note_front = note_front
+
 
 def commit_filter(*settings):
     """The commit subjects the calendar, roundups and kits leave out: the board's own (`board: `) and merges, plus the
@@ -114,17 +158,11 @@ def parse_note(text, rel, fm=None):
     if not m:
         return None
     if not isinstance(fm, dict):
-        try:
-            fm = yaml.safe_load(m.group(1))
-        except yaml.YAMLError:
-            return None
-    if not isinstance(fm, dict):
+        fm = note_front(text)
+    if fm is None:
         return None
 
-    tags = fm.get("tags") or []
-    if isinstance(tags, str):
-        tags = tags.replace(",", " ").split()
-    tags = [str(t).lstrip("#").strip() for t in tags if t]
+    tags = tags_of(fm)
 
     status_field = _str(fm.get("status")).lower()
     board = status_field if status_field in COLUMNS else ""
@@ -175,10 +213,15 @@ def parse_note(text, rel, fm=None):
         "post_url": _str(fm.get("post_url") or fm.get("blog")),
         "post": (_str(fm.get("post")).lower() if _str(fm.get("post")).lower() in POST_STATES else "")
                 or ("published" if _str(fm.get("post_url") or fm.get("blog")) else ""),
-        "rank": fm.get("rank") if isinstance(fm.get("rank"), (int, float)) else None,
+        "rank": rank_of(fm.get("rank")),
         "checks_done": sum(1 for c in checks if c.lower() == "x"),
         "checks_total": len(checks),
     }
+
+
+def rank_of(value):
+    """A card's place in its column: a number, or None (JSON has no NaN or infinity, and true isn't a place)."""
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
 
 
 def parse_priority(value):
@@ -245,7 +288,8 @@ class Store:
         self.repo = repo
         self.lock = threading.Lock()
         self._said = set()          # local-only git conditions already reported (see git())
-        self.broken = []            # [(path, reason)] notes that look like cards but don't parse
+        self.broken = []            # [(path, reason)] notes that look like cards but don't parse (the board's alert)
+        self.unreadable = []        # [(path, reason)] other notes whose frontmatter can't be read (/api/status and the log)
         self.legacy = []            # [{slug, path, field}] notes still carrying the old field names (not read)
         self.phone_conflicts = []   # LiveSync conflict copies waiting to be merged
         self._scanned = {}          # path -> (file_key, what read_note made of it): see scan
@@ -266,7 +310,7 @@ class Store:
         A note whose modification time, size and inode are as at the last scan isn't read or parsed again (parsing YAML
         is most of an import's time); fresh=True reads everything, as the periodic drift check does."""
         root = os.path.join(self.repo, VAULT)
-        cards, seen, broken, phone, legacy = [], set(), [], [], []
+        cards, seen, broken, unreadable, phone, legacy = [], set(), [], [], [], []
         self.all_tags = set()
         old, kept = ({} if fresh else self._scanned), {}
         for dirpath, dirnames, filenames in os.walk(root):
@@ -290,14 +334,14 @@ class Store:
                         text = read_file(full)
                         if text is None:            # not a regular file
                             continue
-                        info = self.read_note(text, rel, note_front(text))
+                        info = self.read_note(text, rel)
                 except OSError:
                     continue
                 kept[full] = (key, info)
-                tags, why, old_names, card = info
+                tags, why, is_card, old_names, card = info
                 self.all_tags.update(tags)
                 if why:
-                    broken.append((rel, why))
+                    (broken if is_card else unreadable).append((rel, why))
                 if old_names:
                     legacy.append({"slug": (card or {}).get("slug", ""), "path": rel, "field": ", ".join(old_names)})
                 if not card:
@@ -311,10 +355,10 @@ class Store:
                 cards.append(card)
         if not fresh:
             self._scanned = kept
-        self.broken = broken
+        self.broken, self.unreadable = broken, unreadable
         self.phone_conflicts = sorted(phone)
         self.legacy = legacy
-        for rel, why in broken:
+        for rel, why in broken + unreadable:
             print("import: %s: %s" % (rel, why), flush=True)
         seen_before = getattr(self, "_legacy_logged", set())
         now = {(x["path"], x["field"]) for x in legacy}
@@ -324,16 +368,20 @@ class Store:
         return cards
 
     @staticmethod
-    def read_note(text, rel, fm):
-        """(tags, why it is broken or "", old field names, card or None) for one note's text and frontmatter."""
-        tags = tags_of(fm)
-        why = ""
+    def read_note(text, rel):
+        """(tags, why it is broken or "", whether a broken one looks like a card, old field names, card or None) for one
+        note's text. A note nothing can be made of is skipped, and says why."""
+        looks = bool(FRONT_RE.match(text) and re.search(r"^(status:|  - type/project)", text, re.M))
+        fm, why = read_front(text)
+        try:
+            tags = tags_of(fm)
+            card = parse_note(text, rel, fm) if fm is not None else None
+            old = legacy_names(fm, tags) if fm else []
+        except Exception as exc:
+            return [], "the note can't be read (%s)" % type(exc).__name__, looks, [], None
         if CONFLICT_RE.search(text):
-            why = "unresolved git conflict markers"
-        elif fm is None and FRONT_RE.match(text) and re.search(r"^(status:|  - type/project)", text, re.M):
-            why = "frontmatter doesn't parse"
-        card = parse_note(text, rel, fm)
-        return tags, why, (legacy_names(fm, tags_of(fm)) if fm else []), card
+            why, looks = "unresolved git conflict markers", True
+        return tags, why, looks, old, card
 
     def load_events(self):
         events = []

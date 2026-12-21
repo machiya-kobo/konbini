@@ -46,6 +46,9 @@ TAG_RE = re.compile(r"^[a-z]+/[A-Za-z0-9][A-Za-z0-9._-]*$")
 TOPIC_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
 
 
+NAMED = "named"     # check_tags' `areas` for a caller that may create only what it names in new_topics
+
+
 def new_topic_tags(fields):
     """The topic/* tags a write may create (the `new_topics` field: names without the prefix) -> a set of tags."""
     names = fields.get("new_topics")
@@ -112,6 +115,18 @@ def one_line(value, limit):
     return " ".join(CONTROL_CHARS.sub(" ", NOT_TEXT.sub("", str(value or ""))).split())[:limit].strip()
 
 
+def plain_name(text):
+    """A name to compare by: no case, no compatibility forms, nothing invisible."""
+    text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) not in ("Cf", "Mn"))
+    return text.strip().casefold()
+
+
+def nameless(label):
+    """Whether a label names nobody: none, or the board's own words for its pages and for a script ("web", "api"),
+    however they are typed. A caller with a token can't take them."""
+    return plain_name(label) in ("", "web", "api")
+
+
 def agent_label(header):
     """X-Agent as the board records it: one line, at most 80 characters. A header arrives as bytes read as Latin-1; one
     that is valid UTF-8 (a name in any language) is read as that, and anything else stays as it came."""
@@ -129,8 +144,7 @@ AGENT_FILES = ("claude", "claude.local", "agents", "gemini")
 
 def agent_file(name):
     """Whether <name>.md is one of those, on any file system: some ignore case, or characters nobody sees."""
-    name = "".join(c for c in unicodedata.normalize("NFKC", name) if unicodedata.category(c) not in ("Cf", "Mn"))
-    return name.strip().casefold() in AGENT_FILES
+    return plain_name(name) in AGENT_FILES
 
 
 class WriteError(Exception):
@@ -500,12 +514,14 @@ class Writer:
         """Before a change: its event can be written, so a note never changes without its history."""
         self.repo_path(events_file(datetime.datetime.now(datetime.timezone.utc)))
 
-    def event(self, slug, etype, actor, agent, **data):
+    def event(self, slug, etype, actor, agent, via="", **data):
+        """One line in the log. `via` is how the caller proved who it is (token, app, nogon, tailscale, …): `agent` is
+        only what it calls itself. Older events have none."""
         with self.lock:             # a line appended while a pull rebases or resets could be thrown away with the tree
             now = datetime.datetime.now(datetime.timezone.utc)
             ev = {"ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "card": slug, "type": etype,
                   "actor": actor, "agent": agent}
-            ev.update({k: v for k, v in data.items() if v not in (None, "", [], {})})
+            ev.update({k: v for k, v in dict(via=via, **data).items() if v not in (None, "", [], {})})
             line = NOT_TEXT.sub("", json.dumps(ev, ensure_ascii=False))
             ev = json.loads(line)
             self.append(events_file(now), line + "\n")
@@ -526,7 +542,8 @@ class Writer:
     def check_tags(self, tags, confirm, agent, areas=None, new_topics=()):
         """New tags: a new area/* tag adds a swimlane and is the maintainer's. `areas` is the caller's konbini areas
         grant (Machiya's identity file): without it no new tag at all is created, confirmed or not. None (no identity
-        file): the maintainer is the board's own web UI (`agent == "web"`), as before.
+        file): the maintainer is the board's own web UI (`agent == "web"`), as before. NAMED (a Nogon sign-in board, a
+        caller with a token): no new lane and no confirming a new tag, whatever its headers say; `new_topics` works.
         `new_topics` (new_topic_tags) is the one exception: a new topic/* the caller names there is created for any
         caller that can write, as the caller's statement that the owner said yes. Returns those tags that are new."""
         known = self.store.known_tags()
@@ -538,22 +555,26 @@ class Writer:
         new_areas = [t for t in new if t.startswith("area/")]
         if areas is False and new:
             raise WriteError(403, "new tags (and area/* swimlanes) need the konbini areas grant", tags=new)
-        if new_areas and areas is None and agent != "web":
+        if new_areas and (areas == NAMED or areas is None and agent != "web"):
             raise WriteError(403, "new area/* tags add a swimlane; only a maintainer can create them in the web UI",
                              tags=new_areas)
+        if areas == NAMED and new and confirm:
+            raise WriteError(403, "a new tag needs you signed in to the board in a browser; an agent names a new topic/* in "
+                             "new_topics", tags=new)
         if new and not confirm:
-            raise WriteError(409, "unknown tag(s); ask the user, then resend with confirm_new_tags: true",
+            raise WriteError(409, "unknown tag(s); ask the user, then " + ("name a new topic/* in new_topics" if areas == NAMED
+                                                                           else "resend with confirm_new_tags: true"),
                              code="unknown_tag", tags=new)
         return made
 
-    def topics_made(self, slug, made, actor, agent):
+    def topics_made(self, slug, made, actor, agent, via=""):
         """One topic_created event for each topic/* tag a write created through new_topics."""
         for tag in made:
-            self.event(slug, "topic_created", actor, agent, tag=tag)
+            self.event(slug, "topic_created", actor, agent, via, tag=tag)
 
     # card updates
 
-    def update(self, slug, fields, actor, agent, if_match=None, areas=None):
+    def update(self, slug, fields, actor, agent, if_match=None, areas=None, via=""):
         with self.lock:
             card = self.store.card(slug)
             if not card:
@@ -716,8 +737,8 @@ class Writer:
             if add or remove:
                 ev_changes["tags"] = {"add": add, "remove": sorted(remove)}
             if ev_changes:
-                self.event(slug, etype, actor, agent, changes=ev_changes, outcome=outcome, reason=reason)
-            self.topics_made(slug, made, actor, agent)
+                self.event(slug, etype, actor, agent, via, changes=ev_changes, outcome=outcome, reason=reason)
+            self.topics_made(slug, made, actor, agent, via)
             summary = ("%s->%s" % (slug, changes["board"][1])) if "board" in changes else slug
             if ev_changes or "rank" in fields:
                 self.touch(slug, summary)
@@ -756,7 +777,7 @@ class Writer:
                 out.append(link)
         return out
 
-    def order(self, slugs, column, actor, agent, areas=None, origin=None):
+    def order(self, slugs, column, actor, agent, areas=None, origin=None, via=""):
         """Set rank 10, 20, ... for cards in display order (drag and drop). origin: {slug: the column the page showed it in}:
         a card that is somewhere else now (moved by someone meanwhile) is left alone, so a stale drag can't move a done card
         back. Returns the slugs it skipped."""
@@ -773,10 +794,10 @@ class Writer:
                 if column and card["board"] != column:
                     fields["board"] = column
                 if card.get("rank") != fields["rank"] or "board" in fields:
-                    self.update(slug, fields, actor, agent, areas=areas)
+                    self.update(slug, fields, actor, agent, areas=areas, via=via)
         return skipped
 
-    def create(self, fields, actor, agent, areas=None):
+    def create(self, fields, actor, agent, areas=None, via=""):
         cid = client_id(fields.get("client_id"))
         with self.lock:
             if cid:                     # a retry of a create whose answer was lost (an outbox): the card it made
@@ -852,8 +873,8 @@ class Writer:
             os.makedirs(os.path.dirname(self.full(rel)), exist_ok=True)
             self.write_file(rel, note_text)
             card = self.reindex(rel, slug)
-            self.event(slug, "create", actor, agent, path=rel, board=col, client_id=cid)
-            self.topics_made(slug, made, actor, agent)
+            self.event(slug, "create", actor, agent, via, path=rel, board=col, client_id=cid)
+            self.topics_made(slug, made, actor, agent, via)
             self.touch(slug, slug + " (new)")
             return card
 

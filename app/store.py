@@ -91,6 +91,9 @@ if ".." in VAULT.split("/"):
     raise SystemExit("konbini: KANBAN_REPO_SUBDIR must be a folder inside the repo, not %r" % VAULT)
 GIT_SCOPE = VAULT or "."
 COLUMNS = ["backlog", "ready", "wip", "blocked", "done", "archived"]
+# event `agent` values that name nobody (the board's pages, a script, a token or an app without a label): roundups and the
+# Now page leave them out
+UNNAMED = (None, "", "web", "api", "token", "app")
 COLUMN_TITLES = {
     "backlog": "Backlog", "ready": "Ready", "wip": "WIP",
     "blocked": "Blocked / On Hold", "done": "Done", "archived": "Archived",

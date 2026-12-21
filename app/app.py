@@ -25,7 +25,8 @@ and the writer thread commits them as the configured author (KANBAN_GIT_AUTHOR_N
 (writer.py). The SQLite index is only a cache: `app.py rebuild` recreates
 it from the clone. Writes from the web UI need a same-origin Referer or
 Origin; API callers identify themselves with X-Agent and send no Origin or Referer (an API write with another
-site's Origin or Referer, or with neither X-Agent nor a same-origin header, is refused: CSRF).
+site's Origin or Referer, or with neither X-Agent nor a same-origin header, is refused: CSRF). With Nogon sign-in, a token or an app
+is never the web UI, whatever it sends.
 """
 import gzip
 import ipaddress
@@ -76,7 +77,7 @@ import bus
 from garden import Garden
 from store import Store
 from timeline import TZ, Timeline, today
-from writer import WriteError, Writer, agent_label, client_id
+from writer import NAMED, WriteError, Writer, agent_label, client_id, nameless
 
 TAILNET_PORT = int(os.environ.get("KANBAN_TAILNET_PORT", "8081"))
 TAILNET_USERS = set(filter(None, os.environ.get("KANBAN_TAILNET_USERS", "").split(",")))
@@ -117,6 +118,8 @@ try:
     IDENTITY = identity.load_for("konbini", os.environ, bind=BIND, secure=SECURE)
 except identity.IdentityError as err:
     raise SystemExit("konbini: identity: %s" % err)
+# vaultkit.nogonauth's principal.via for the owner in a browser: signed in through Nogon, or the tailnet login instead
+BROWSER_VIA = ("nogon", "fallback", "tailscale")
 # Answered without a sign-in in nogon mode, for the probes and the status page (they reach the rest only as the owner)
 PROBES = ("/api/health", "/api/status", "/api/changelog")
 
@@ -553,7 +556,10 @@ def make_handler(listener):
 
         def areas(self):
             """For writer's tag checks: whether this request may add area/* lanes and new tags (the areas grant), or
-            None without an identity file (the writer then asks `agent == "web"`, as before)."""
+            None without an identity file (the writer then asks `agent == "web"`, as before). With Nogon sign-in that
+            power is a browser's alone, by its credential: a token or an app gets writer.NAMED."""
+            if self.headless():
+                return NAMED
             return self.can("areas") if IDENTITY is not None else None
 
         def allowed(self):
@@ -829,7 +835,22 @@ def make_handler(listener):
 
         def agent(self):
             # a label for the history ("which session did this"); with an identity file never a permission
-            return agent_label(self.headers.get("X-Agent")) or "web"
+            label = agent_label(self.headers.get("X-Agent"))
+            if self.headless() and nameless(label):
+                return self.via()       # "token" or "app": "web" is a browser's, and an Origin header doesn't make one
+            return label or "web"
+
+        def via(self):
+            """How this request's principal was proven, for the event log: "nogon" (a browser signed in through Nogon),
+            "token", "app", "fallback", "tailscale", "open", "session", … Without what the identity file adds after a
+            colon (a token's id, a device's name)."""
+            p = self.principal()
+            return (p.via if p else "").split(":")[0]
+
+        def headless(self):
+            """Nogon sign-in, and a caller that isn't a signed-in browser (or the tailnet login standing in for one): a
+            room token, an app. It may do everything but the maintainer's own: see areas()."""
+            return NOGONAUTH is not None and self.via() not in BROWSER_VIA
 
         def body(self):
             try:
@@ -905,15 +926,15 @@ def make_handler(listener):
                         raise WriteError(403, "an API write names its caller with X-Agent")
                 if not self.can("write"):
                     raise WriteError(403, "not allowed: changing the board needs the konbini write grant")
-                actor, agent, areas = self.actor(), self.agent(), self.areas()
+                actor, agent, areas, via = self.actor(), self.agent(), self.areas(), self.via()
                 if api and agent == "web" and not self.same_origin():
                     agent = "api"
                 if self.command == "PATCH" and path.startswith("/api/cards/"):
                     card = writer.update(path[len("/api/cards/"):], data, actor, agent,
-                                         self.headers.get("If-Match"), areas=areas)
+                                         self.headers.get("If-Match"), areas=areas, via=via)
                     self.send_json(200, card)
                 elif self.command == "POST" and path == "/api/cards":
-                    self.send_json(201, writer.create(data, actor, agent, areas=areas))
+                    self.send_json(201, writer.create(data, actor, agent, areas=areas, via=via))
                 elif self.command == "POST" and re.match(r"^/api/cards/[^/]+/events$", path):
                     slug = path.split("/")[3]
                     if not store.card(slug):
@@ -925,7 +946,7 @@ def make_handler(listener):
                     with writer.lock:
                         ev = writer.store.event_by_client(cid) if cid else None    # a retry: already written
                         if not ev:
-                            ev = writer.event(slug, str(data.get("type") or "comment")[:20], actor, agent, body=text[:2000],
+                            ev = writer.event(slug, str(data.get("type") or "comment")[:20], actor, agent, via, body=text[:2000],
                                               client_id=cid)
                             writer.touch(slug, slug + " (note)")
                     self.send_json(201, ev)
@@ -944,11 +965,11 @@ def make_handler(listener):
                     if not isinstance(slugs, list) or not all(isinstance(x, str) for x in slugs) or len(slugs) > 500:
                         raise WriteError(422, "slugs must be a list of card slugs")
                     origin = data.get("from") if isinstance(data.get("from"), dict) else None
-                    skipped = writer.order(slugs, data.get("board"), actor, agent, areas=areas, origin=origin)
+                    skipped = writer.order(slugs, data.get("board"), actor, agent, areas=areas, via=via, origin=origin)
                     self.send_json(200, {"ok": True, "skipped": skipped})
                 # HTML forms (no JavaScript needed)
                 elif self.command == "POST" and path == "/move":
-                    writer.update(data.get("slug", ""), {"board": data.get("board")}, actor, agent, areas=areas)
+                    writer.update(data.get("slug", ""), {"board": data.get("board")}, actor, agent, areas=areas, via=via)
                     self.back()
                 elif self.command == "POST" and re.match(r"^/p/[^/]+/tags$", path):
                     slug = path.split("/")[2]
@@ -957,7 +978,7 @@ def make_handler(listener):
                     try:
                         writer.update(slug, {"tags_add": add, "tags_remove": remove,
                                              "confirm_new_tags": data.get("confirm") in ("1", "true", True)},
-                                      actor, agent, areas=areas)
+                                      actor, agent, areas=areas, via=via)
                     except WriteError as err:
                         if err.extra.get("code") == "unknown_tag":
                             self.send(302, "", "text/plain", headers=[("Location", "/p/%s?tagmsg=%s&pending=%s" % (
@@ -976,7 +997,7 @@ def make_handler(listener):
                     remove = str(data.get("remove") or "").strip().lower()
                     repos = [r for r in card.get("repos") or [] if r.lower() != remove]
                     add = [r for r in str(data.get("add") or "").replace(" ", ",").split(",") if r.strip()]
-                    writer.update(slug, {"repos": repos + add}, actor, agent, areas=areas)
+                    writer.update(slug, {"repos": repos + add}, actor, agent, areas=areas, via=via)
                     self.send(302, "", "text/plain", headers=[("Location", "/p/" + slug)])
                 elif self.command == "POST" and path.startswith("/p/"):
                     slug = path[3:]
@@ -1007,13 +1028,13 @@ def make_handler(listener):
                     if str(data.get("outcome") or "") == "wontdo" and fields.get("board") == "archived":
                         fields["outcome"], fields["reason"] = "wontdo", data.get("reason") or ""
                     if fields:
-                        writer.update(slug, fields, actor, agent, areas=areas)
+                        writer.update(slug, fields, actor, agent, areas=areas, via=via)
                     comment = str(data.get("comment") or "").strip()
                     cid = client_id(data.get("client_id"))
                     if comment:                                     # after the update validated: a failed save adds no duplicate
                         with writer.lock:
                             if not (cid and writer.store.event_by_client(cid)):     # nor does a retry of one that was saved
-                                writer.event(slug, "comment", actor, agent, body=comment[:2000], client_id=cid)
+                                writer.event(slug, "comment", actor, agent, via, body=comment[:2000], client_id=cid)
                                 writer.touch(slug, slug + " (note)")
                     self.back("/p/" + slug)
                 elif self.command == "POST" and path == "/share":
@@ -1023,12 +1044,12 @@ def make_handler(listener):
                     summary = " ".join(x for x in (text, url) if x)[:300]
                     card = writer.create({"title": title[:120], "area": data.get("area") or "projects", "board": "backlog",
                                           "summary": summary, "description": "\n\n".join(x for x in (text, url) if x)},
-                                         actor, agent, areas=areas)
+                                         actor, agent, areas=areas, via=via)
                     self.send(302, "", "text/plain", headers=[("Location", "/p/" + card["slug"])])
                 elif self.command == "POST" and path == "/new":
                     fields = {k: data.get(k) for k in ("title", "area", "board", "summary", "stream", "priority", "description")}
                     fields["confirm_new_tags"] = data.get("confirm_new_tags") in ("1", "true", True)   # the first-lane box
-                    card = writer.create(fields, actor, agent, areas=areas)
+                    card = writer.create(fields, actor, agent, areas=areas, via=via)
                     self.send(302, "", "text/plain", headers=[("Location", "/p/" + card["slug"])])
                 else:
                     raise WriteError(405, "no such write endpoint")

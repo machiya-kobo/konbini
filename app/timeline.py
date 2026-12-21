@@ -18,7 +18,7 @@ import re
 import subprocess
 from zoneinfo import ZoneInfo
 
-from store import VAULT, _str, commit_filter, tags_of
+from store import UNNAMED, VAULT, _str, commit_filter, tags_of
 from vaultkit.notes import read_notes
 
 TZ = ZoneInfo(os.environ.get("TZ") or "UTC")      # the board's days (calendar, roundups): set TZ in the deploy
@@ -128,7 +128,7 @@ class Timeline:
                 continue
             card = by_slug.get(ev.get("card"), {})
             title = card.get("title") or ev.get("card", "")
-            who = ev.get("agent") if ev.get("agent") not in (None, "web", "api") else ""
+            who = ev.get("agent") if ev.get("agent") not in UNNAMED else ""
             if ev.get("type") == "move":
                 old, new = (ev.get("changes") or {}).get("board", [None, None])
                 if new == "done":

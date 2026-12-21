@@ -26,7 +26,7 @@ import threading
 import time
 
 from common import NOW_DAYS, now_since
-from store import commit_filter, repo_name
+from store import UNNAMED, commit_filter, repo_name
 from timeline import LINK_RE, clean, log_rows, parse_date, system_host
 
 CHANGE_LOGS = "Systems/Change Logs/"
@@ -60,7 +60,7 @@ def event_text(ev):
         text = "Created the tag " + ev.get("tag", "")
     else:
         text = kind
-    who = ev.get("agent") if ev.get("agent") not in (None, "", "web", "api") else ""
+    who = ev.get("agent") if ev.get("agent") not in UNNAMED else ""
     return clean(text) + (" (%s)" % who if who else "")
 
 
@@ -182,7 +182,7 @@ def build(cards, notes, events, last_events, claims, resolve, today, tz, now=Non
         seen(slug, local_day(ts or ""), ts or "", "event", "")
     stamp = now.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for slug, claim in (claims or {}).items():
-        who = claim.get("agent") if claim.get("agent") not in (None, "", "web", "api") else ""
+        who = claim.get("agent") if claim.get("agent") not in UNNAMED else ""
         seen(slug, now.astimezone(tz).date(), stamp, "claim", "Claimed by " + who if who else "Claimed")
     agents = {}                                     # slug -> the live agents on it
     for item in live:

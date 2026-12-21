@@ -15,6 +15,15 @@ person or agent may do. Every setting named here is in [Settings](settings.md#ac
   `KANBAN_AUTH_URL`, `KANBAN_NOGON_USERS`, `KANBAN_BOARD_URL`; see
   [Machiya's Nogon sign-in](https://github.com/machiya-kobo/machiya/blob/main/docs/identity.md#nogon-sign-in-authnogon)).
   Not with an identity file.
+- **What only you can do:** add an `area/*` lane, or create a tag by confirming it. With an identity file that is the
+  `areas` grant. With `KANBAN_AUTH=nogon` it takes a browser signed in through Nogon (or your Tailscale login while
+  sign-in is down); a room token or an app can't, whatever headers it sends, but may name a new topic in `new_topics`.
+  With `KANBAN_AUTH=tailscale` or `open` and no identity file, everyone let in is you: a request from the board's own
+  address counts as the web UI, so a script on your login can do the same. Use an identity file or Nogon sign-in to
+  tell people and agents apart.
+- **Who did it:** every event in `.board/events` names the `actor`, the `agent` label the caller gave itself, and `via`,
+  how it proved who it is (`nogon`, `token`, `app`, `fallback`, `tailscale`, `open`, …). Events from before 0.33.2 have no `via`.
+  With Nogon sign-in, a token or an app that names no agent, or calls itself `web`, is recorded as `token` or `app`.
 - The identity settings are `MACHIYA_IDENTITY_FILE`, `KANBAN_SIGNIN`, `KANBAN_AUTH_HEADER`,
   `KANBAN_BIND_BEHIND_PROXY`, `KANBAN_ACCEPT_APP_CAPS` and `KANBAN_BOARD_URL`, in [Settings](settings.md#access).
 

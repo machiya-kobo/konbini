@@ -3,6 +3,20 @@
 Konbini follows [SemVer](https://semver.org). Before 1.0, a new feature, a changed default or setting, or a changed
 API field is a minor bump; a fix, wording or internal change is a patch.
 
+## 0.34.0
+
+What the board accepts, and what it keeps as it was. A few inputs that used to pass are now refused.
+
+- **Titles in any script.** A new card's title with letters outside a-z gets a slug of its own (part of the title's hash, `trip-1a2b3c4d`) instead of sharing `card` with every other one, and accents fold (`Café` is `cafe`). Very long titles, and titles that look like a sync tool's conflict copy, make a note the board reads. Cards that exist keep their slugs.
+- **A note keeps its line endings.** A CRLF note stays CRLF, so an edit changes only its own lines. A note that isn't UTF-8 is refused with a reason (422).
+- **Stricter fields** (422 otherwise): `due` is `YYYY-MM-DD` and a real day, `rank` is a number, and a code fence in a description closes with the characters that opened it.
+- **An order keeps going.** `POST /api/order` still orders the other cards when one can't be changed. That one is in `skipped`, with the reason in a new `failed` field. A column that isn't one changes nothing (422).
+- **The card form can't overwrite a change that lands while it saves:** it compares and saves in one step.
+- **A log line can't pass for the board's own event.** `POST /api/cards/<slug>/events` refuses the types the board and the garden write (`create`, `move`, `edit`, `topic_created`, `publish`, `unpublish`, `garden`, `suggest`, `unsuggest`) with 422.
+- **A `client_id` used again on another card is a new note.** It counts as a retry only for the same kind of change on the same card.
+- **Conflict markers never reach a commit,** whatever the note is called. A note that isn't UTF-8 no longer stops the export.
+- **Links that carry a sign-in stay here.** With `KANBAN_ARCHIVE=wayback`, a link with a `user:pass@` or a parameter named like a token, key, secret, password or signature is never sent to the Wayback Machine.
+
 ## 0.33.2
 
 Security fixes for what the board writes. Update if anyone but you can write to your vault or your board.

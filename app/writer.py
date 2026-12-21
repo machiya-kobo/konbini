@@ -30,7 +30,7 @@ import yaml
 
 from vaultkit.notes import read_file, safe_path
 from store import (note_front, read_front, tags_of, COLUMNS, CONFLICT_RE, FRONT_RE, GIT_SCOPE, PHONE_CONFLICT, PRIORITY_NAMES,
-                   PRIORITY_WORDS, VAULT, parse_note, repo_name)
+                   PRIORITY_WORDS, VAULT, parse_note, rank_of, repo_name)
 
 EXPORT_IDLE = int(os.environ.get("KANBAN_EXPORT_IDLE", "120"))
 EXPORT_MAX = int(os.environ.get("KANBAN_EXPORT_MAX", "900"))
@@ -42,8 +42,8 @@ AUTHOR = (os.environ.get("KANBAN_GIT_AUTHOR_NAME", "").strip() or "konbini",
 
 SCALARS = ("board", "next", "blocked_by", "priority", "summary", "title", "rank", "updated", "post", "post_url")
 POST_STATES = ("none", "idea", "outlined", "drafting", "published", "skipped")
-TAG_RE = re.compile(r"^[a-z]+/[A-Za-z0-9][A-Za-z0-9._-]*$")
-TOPIC_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
+TAG_RE = re.compile(r"^[a-z]+/[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+TOPIC_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}\Z")
 
 
 NAMED = "named"     # check_tags' `areas` for a caller that may create only what it names in new_topics
@@ -94,7 +94,7 @@ def repo_list(value):
     return out
 
 
-CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}\Z")
 
 
 def client_id(value):
@@ -181,7 +181,20 @@ class WriteError(Exception):
 # is not part of it.
 
 HEADING_RE = re.compile(r"^#{1,6}[ \t]+\S")
-FENCE_RE = re.compile(r"^(```|~~~)")
+FENCE_RE = re.compile(r"^(`{3,}(?=[^`]*$)|~{3,})(.*)$")      # a run of ` with another later in the line is inline code
+
+
+def in_fence(fence, line):
+    """The code fence that is open after this line ("" for none), given the one open before it. Only the same characters,
+    at least as many and nothing after them, close a fence."""
+    m = FENCE_RE.match(line)
+    if not m:
+        return fence
+    if not fence:
+        return m.group(1)
+    return "" if m.group(1).startswith(fence) and not m.group(2).strip() else fence
+
+
 STUB_RE = re.compile(r"^>[ \t]*Stub created by Konbini\.[^\n]*$", re.M)
 DESCRIPTION_MAX = 20000
 
@@ -192,13 +205,12 @@ def lead_span(text):
     the text); `titled` is whether a title heading precedes it."""
     m = FRONT_RE.match(text)
     pos = m.end() if m else 0
-    start, titled, fence = pos, False, False
+    start, titled, fence = pos, False, ""
     first = True
     for line in text[pos:].splitlines(keepends=True):
         bare = line.rstrip("\r\n")
-        if FENCE_RE.match(bare):
-            fence = not fence
-        elif not fence and HEADING_RE.match(bare):
+        was, fence = fence, in_fence(fence, bare)
+        if not was and not fence and HEADING_RE.match(bare):
             if first and bare.startswith("# ") and not titled:
                 titled, start = True, pos + len(line)
                 pos += len(line)
@@ -238,7 +250,10 @@ def set_lead(text, description):
     if tail.strip() and description:
         block += "\n"
     out = text[:start] + block.replace("\n", line_ending(text)) + tail
-    if lead_of(out) != description:
+    fence = ""
+    for line in description.split("\n"):
+        fence = in_fence(fence, line)
+    if fence or lead_of(out) != description:
         raise WriteError(422, "a description can't have headings (a line starting with #) or an unclosed code fence")
     return out
 
@@ -658,9 +673,7 @@ class Writer:
                 reason = one_line(fields.get("reason"), 300)
             if "due" in fields:
                 due = str(fields["due"] or "").strip()
-                try:
-                    datetime.date.fromisoformat(due) if due else None
-                except ValueError:
+                if due and not is_date(due):
                     raise WriteError(422, "due must be a date, YYYY-MM-DD")
                 scalars["due"] = due
             if "priority" in fields:
@@ -670,7 +683,10 @@ class Writer:
                     raise WriteError(422, "priority must be high, normal or low (or 1, 2, 3)")
                 scalars["priority"] = int(pr) if pr not in (None, "") else None
             if "rank" in fields:
-                scalars["rank"] = fields["rank"]
+                rank = fields["rank"]
+                if rank not in (None, "") and rank_of(rank) is None:
+                    raise WriteError(422, "rank must be a number")
+                scalars["rank"] = rank
             if "dependsOn" in fields:
                 links = self.dependency_links(fields["dependsOn"], card)
                 old = card.get("dependsOn") or []

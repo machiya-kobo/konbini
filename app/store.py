@@ -245,7 +245,7 @@ def legacy_names(fm, tags):
     return out
 
 
-REPO_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+REPO_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}\Z")
 
 
 def repo_name(value):

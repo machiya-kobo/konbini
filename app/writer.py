@@ -24,6 +24,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import unicodedata
 
 import yaml
 
@@ -106,6 +107,16 @@ def one_line(value, limit):
     """Text for a title or a summary: control characters and every kind of line break collapse to single spaces, then
     the first `limit` characters."""
     return " ".join(CONTROL_CHARS.sub(" ", str(value or "")).split())[:limit].strip()
+
+
+# Files AI agents read as their instructions wherever they lie: never a card's note, or its text would be orders to them.
+AGENT_FILES = ("claude", "claude.local", "agents", "gemini")
+
+
+def agent_file(name):
+    """Whether <name>.md is one of those, on any file system: some ignore case, or characters nobody sees."""
+    name = "".join(c for c in unicodedata.normalize("NFKC", name) if unicodedata.category(c) not in ("Cf", "Mn"))
+    return name.strip().casefold() in AGENT_FILES
 
 
 class WriteError(Exception):
@@ -722,6 +733,8 @@ class Writer:
             if self.store.card(slug):
                 raise WriteError(409, "a card with slug %s exists" % slug, code="exists", slug=slug)
             name = re.sub(r'[\\/:*?"<>|#^\[\]]', "", title).strip().lstrip(".")[:100].strip() or slug   # a file name, never ".md"
+            if agent_file(name):
+                raise WriteError(422, "%s.md is a file AI agents read as instructions, so a card can't have that name" % name)
             rel = os.path.join("Projects", name + ".md")
             if os.path.exists(self.full(rel)):
                 raise WriteError(409, "note %s already exists" % rel, code="exists")

@@ -445,8 +445,8 @@ class Store:
 
     def git(self, *args):
         try:
-            return subprocess.run(["git", "-C", self.repo, *args], capture_output=True,
-                                  text=True, timeout=300, check=True).stdout
+            return subprocess.run(["git", "-C", self.repo, *args], capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", timeout=300, check=True).stdout     # a note may hold bytes that aren't UTF-8
         except (subprocess.SubprocessError, OSError) as e:
             err = (getattr(e, "stderr", "") or str(e)).strip()
             known = self._local_only(err)

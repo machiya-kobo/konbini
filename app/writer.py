@@ -468,6 +468,16 @@ def under(rel, links):
     return any("/".join(parts[:i]) in links for i in range(1, len(parts) + 1)) if links else False
 
 
+def unquoted(name):
+    """A path as `git diff` prints it: in double quotes, with C escapes, when it holds a quote, a backslash or a control
+    character (core.quotePath=false leaves other scripts as they are)."""
+    if len(name) < 2 or not (name.startswith('"') and name.endswith('"')):
+        return name
+    plain = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+    return re.sub(r"\\([0-7]{3}|.)", lambda m: chr(int(m.group(1), 8)) if len(m.group(1)) == 3 else plain.get(m.group(1), m.group(1)),
+                  name[1:-1])
+
+
 def events_file(now):
     return ".board/events/%s.jsonl" % now.strftime("%Y-%m")
 
@@ -1001,7 +1011,7 @@ class Writer:
             if bad:
                 # only the bad notes stay out of the commit: one note's text must not stop every other change from being
                 # exported (the board shows the alert until someone fixes the note)
-                self.git("reset", "-q", "--", *bad)
+                self.git("--literal-pathspecs", "reset", "-q", "--", *bad)       # names, not patterns
                 self.error = "not committed: git conflict markers in " + ", ".join(bad[:3])
                 print("export: " + self.error, flush=True)
             if self.store.git("diff", "--cached", "--name-only").strip():
@@ -1016,12 +1026,17 @@ class Writer:
     def conflicted(self):
         """Staged files whose change adds git conflict marker lines (markers
         already in HEAD aren't the board's doing and don't block it)."""
-        bad, current = [], None
-        for line in self.store.git("diff", "--cached", "-U0", "--no-color", "--no-ext-diff").splitlines():
-            if line.startswith("+++ "):
-                name = line[4:].rstrip("\t").strip('"')  # paths with spaces end in a tab; odd ones are quoted
-                current = name[2:] if name.startswith("b/") else None
-            elif line.startswith("+") and current and CONFLICT_RE.match(line[1:]) and current not in bad:
+        bad, current, header = [], None, False
+        diff = self.store.git("-c", "core.quotePath=false", "diff", "--cached", "-U0", "--no-color", "--no-ext-diff",
+                              "--no-prefix", "--no-renames")
+        for line in diff.split("\n"):
+            if line.startswith("diff --git "):
+                current, header = None, True
+            elif line.startswith("@@"):
+                header = False              # from here a line starting "+++ " is a note's text, not a file's name
+            elif header and line.startswith("+++ "):
+                current = unquoted(line[4:].rstrip("\t"))
+            elif line.startswith("+") and current and CONFLICT_RE.match(line[1:].rstrip("\r")) and current not in bad:
                 bad.append(current)
         return bad
 
@@ -1113,7 +1128,7 @@ class Writer:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             self.replace_file(path, text, "surrogateescape")       # as blob() read it
         if merged:
-            self.git("add", "-A", "--", *merged.keys())
+            self.git("--literal-pathspecs", "add", "-A", "--", *merged.keys())
         if self.conflicted():
             self.git("reset", "-q", "--hard", upstream)
             return False

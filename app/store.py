@@ -57,7 +57,7 @@ def read_front(text):
     if not m:
         return None, ""
     try:
-        fm = load_yaml(m.group(1))
+        fm = load_yaml(m.group(1) + "\n")       # the last line ends too: a block of text there reads the same as anywhere
         plain(fm)
     except yaml.YAMLError:
         return None, "frontmatter doesn't parse"

@@ -35,6 +35,10 @@ lines = "a: 1\nsummary: |\n  one\n\n  two\n\nb: 2\nc:\n- x\n\n- y".split("\n")
 assert key_extent(lines, "summary") == (1, 5) and key_extent(lines, "c") == (7, 11) and key_extent(lines, "b") == (6, 7)
 text = NOTE % ("P", "p", "summary: |\n  one\n\n  two\n", "P")
 assert note_front(edit_front(text, {"summary": "NEW"}))["summary"] == "NEW"
+# one that ends the frontmatter isn't "changed" by a key added after it
+for style in ("|", ">", "|-", ">+"):
+    text = "---\ntitle: P\nstatus: ready\nsummary: %s\n  one\n\n  two\n---\n# P\n" % style
+    assert note_front(edit_front(text, {"next": "go"}))["next"] == "go", style
 
 # an edit that can't be made without changing something else is refused
 for broken in ("next: a\nnext: b\n",):

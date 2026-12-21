@@ -237,7 +237,7 @@ def set_lead(text, description):
     block = ("\n" if titled else "") + description + "\n" if description else ("\n" if titled and tail.strip() else "")
     if tail.strip() and description:
         block += "\n"
-    out = text[:start] + block + tail
+    out = text[:start] + block.replace("\n", line_ending(text)) + tail
     if lead_of(out) != description:
         raise WriteError(422, "a description can't have headings (a line starting with #) or an unclosed code fence")
     return out
@@ -345,6 +345,12 @@ def key_extent(lines, key):
     return None
 
 
+def line_ending(text):
+    """What ends the lines of a note: CRLF when every one does, else LF."""
+    n = text.count("\n")
+    return "\r\n" if n and text.count("\r\n") == n else "\n"
+
+
 def edit_front(text, scalars=None, tags=None):
     m = FRONT_RE.match(text)
     if not m:
@@ -352,7 +358,8 @@ def edit_front(text, scalars=None, tags=None):
     before = note_front(text)
     if before is None:
         raise WriteError(422, "the note's frontmatter is not valid YAML")
-    lines = m.group(1).split("\n")
+    eol = line_ending(m.group(0))
+    lines = m.group(1).split(eol)
     for key, value in (scalars or {}).items():
         ext = key_extent(lines, key)
         if isinstance(value, list):
@@ -370,7 +377,7 @@ def edit_front(text, scalars=None, tags=None):
             lines[ext[0]:ext[1]] = block
         else:
             lines[1:1] = block
-    inner = "\n".join(lines)
+    inner = eol.join(lines)
     start = m.start(1)
     out = text[:start] + inner + text[m.end(1):]
     check_front(out, scalars or {}, tags, before)
@@ -501,8 +508,14 @@ class Writer:
             f.write(text)
 
     def read(self, rel):
-        with open(self.full(rel), encoding="utf-8") as f:
-            return f.read()
+        """The note's text as it is on disk: its line endings too, so a note written on Windows stays that way."""
+        try:
+            with open(self.full(rel), encoding="utf-8", newline="") as f:
+                return f.read()
+        except UnicodeDecodeError:
+            raise WriteError(422, "the note isn't UTF-8 text, so the board can't edit it")
+        except FileNotFoundError:
+            raise WriteError(409, "the note is gone", code="version_conflict")
 
     def write_file(self, rel, text):
         """Write a note by making a new file beside it and renaming it over the note. The new file's name is made for
@@ -510,7 +523,7 @@ class Writer:
         elsewhere; it keeps the note's permissions; a failed write leaves no stray file."""
         self.replace_file(self.full(rel), text)
 
-    def replace_file(self, path, text):
+    def replace_file(self, path, text, errors="strict"):
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix="." + os.path.basename(path)[:40] + ".", suffix=".kanban-tmp")
         try:
             try:
@@ -519,7 +532,7 @@ class Writer:
                 umask = os.umask(0)
                 os.umask(umask)
                 os.chmod(tmp, 0o666 & ~umask)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
+            with os.fdopen(fd, "w", encoding="utf-8", errors=errors, newline="") as f:
                 f.write(text)
             os.replace(tmp, path)
         except BaseException:
@@ -903,7 +916,7 @@ class Writer:
         """The card's description (the lead of its note), or ""."""
         try:
             return lead_of(self.read(card["path"]))
-        except OSError:
+        except (OSError, WriteError):
             return ""
 
     def reindex(self, rel, slug):
@@ -979,8 +992,8 @@ class Writer:
 
     def blob(self, rev, rel):
         r = subprocess.run(["git", "-C", self.repo, "show", "%s:%s" % (rev, rel)],
-                           capture_output=True, text=True, timeout=60)
-        return r.stdout if r.returncode == 0 else None
+                           capture_output=True, timeout=60)
+        return r.stdout.decode("utf-8", "surrogateescape") if r.returncode == 0 else None     # bytes: line endings stay
 
     def pull(self):
         if self.dirty():
@@ -1060,7 +1073,7 @@ class Writer:
         for rel, text in merged.items():
             path = self.repo_path(rel)
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            self.replace_file(path, text)
+            self.replace_file(path, text, "surrogateescape")       # as blob() read it
         if merged:
             self.git("add", "-A", "--", *merged.keys())
         if self.conflicted():

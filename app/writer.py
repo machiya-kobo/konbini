@@ -103,10 +103,24 @@ def client_id(value):
 CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
+NOT_TEXT = re.compile("[\ud800-\udfff\ufffe\uffff]")      # no characters: neither YAML nor UTF-8 can hold them
+
+
 def one_line(value, limit):
-    """Text for a title or a summary: control characters and every kind of line break collapse to single spaces, then
-    the first `limit` characters."""
-    return " ".join(CONTROL_CHARS.sub(" ", str(value or "")).split())[:limit].strip()
+    """Text for a title or a summary: control characters and every kind of line break collapse to single spaces, what
+    isn't a character is dropped, then the first `limit` characters."""
+    return " ".join(CONTROL_CHARS.sub(" ", NOT_TEXT.sub("", str(value or ""))).split())[:limit].strip()
+
+
+def agent_label(header):
+    """X-Agent as the board records it: one line, at most 80 characters. A header arrives as bytes read as Latin-1; one
+    that is valid UTF-8 (a name in any language) is read as that, and anything else stays as it came."""
+    header = header or ""
+    try:
+        header = header.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        pass
+    return one_line(header, 80)
 
 
 # Files AI agents read as their instructions wherever they lie: never a card's note, or its text would be orders to them.
@@ -173,7 +187,7 @@ def clean_description(value):
     =======, or one starting <<<<<<< or >>>>>>>) is indented one space, so pasted text always saves."""
     if value is not None and not isinstance(value, str):
         raise WriteError(422, "description must be text")
-    text = CONTROL_CHARS.sub(lambda m: m.group(0) if m.group(0) in "\n\t" else " ", (value or "").replace("\r\n", "\n").replace("\r", "\n")).strip()
+    text = CONTROL_CHARS.sub(lambda m: m.group(0) if m.group(0) in "\n\t" else " ", NOT_TEXT.sub("", value or "").replace("\r\n", "\n").replace("\r", "\n")).strip()
     if len(text) > DESCRIPTION_MAX:
         raise WriteError(422, "the description is too long (%d characters at most)" % DESCRIPTION_MAX)
     return CONFLICT_RE.sub(lambda m: " " + m.group(0), text)
@@ -430,10 +444,12 @@ class Writer:
             ev = {"ts": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "card": slug, "type": etype,
                   "actor": actor, "agent": agent}
             ev.update({k: v for k, v in data.items() if v not in (None, "", [], {})})
+            line = NOT_TEXT.sub("", json.dumps(ev, ensure_ascii=False))
+            ev = json.loads(line)
             d = os.path.join(self.repo, ".board", "events")
             os.makedirs(d, exist_ok=True)
             with open(os.path.join(d, now.strftime("%Y-%m") + ".jsonl"), "a", encoding="utf-8") as f:
-                f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+                f.write(line + "\n")
             self.store.add_event(ev)
             return ev
 

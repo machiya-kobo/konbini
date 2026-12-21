@@ -76,7 +76,7 @@ import bus
 from garden import Garden
 from store import Store
 from timeline import TZ, Timeline, today
-from writer import WriteError, Writer, client_id
+from writer import WriteError, Writer, agent_label, client_id
 
 TAILNET_PORT = int(os.environ.get("KANBAN_TAILNET_PORT", "8081"))
 TAILNET_USERS = set(filter(None, os.environ.get("KANBAN_TAILNET_USERS", "").split(",")))
@@ -829,7 +829,7 @@ def make_handler(listener):
 
         def agent(self):
             # a label for the history ("which session did this"); with an identity file never a permission
-            return (self.headers.get("X-Agent") or "web")[:80]
+            return agent_label(self.headers.get("X-Agent")) or "web"
 
         def body(self):
             try:
@@ -901,7 +901,7 @@ def make_handler(listener):
                     # scripts send neither, and name themselves with X-Agent; a write that does neither is refused.
                     if self.headers.get("Origin") or self.headers.get("Referer"):
                         raise WriteError(403, "cross-site API write refused")
-                    if not (self.headers.get("X-Agent") or "").strip():
+                    if not agent_label(self.headers.get("X-Agent")):
                         raise WriteError(403, "an API write names its caller with X-Agent")
                 if not self.can("write"):
                     raise WriteError(403, "not allowed: changing the board needs the konbini write grant")

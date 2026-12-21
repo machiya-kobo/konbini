@@ -108,12 +108,35 @@ def extract(text):
     return out
 
 
+SECRET_WORDS = {"key", "sig", "auth", "pass", "pwd", "pw", "jwt", "hmac", "credential", "credentials", "session", "sessionid", "sid"}
+SECRET_PARTS = ("token", "secret", "passw", "passphrase", "signature", "apikey", "accesskey", "authkey", "privatekey")
+
+
+def carries_secret(url):
+    """Whether a link carries a sign-in: a user:pass@, or a parameter (in the query, the fragment or a link inside the link)
+    named like a token, key, secret, password or signature. Such a link is never sent to an outside archive, which would
+    keep and publish it. In doubt it does: a page without a public copy costs less than a leaked key."""
+    text = url
+    for _ in range(3):                                          # a link inside a link is percent-encoded, perhaps twice
+        if re.search(r"//[^/?#\s]*@", text):
+            return True
+        for name in re.findall(r"[?&;#/]([^?&;#/=]+)=", text):
+            low = name.lower()
+            words = re.findall(r"[a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name).lower())
+            if any(p in re.sub(r"[^a-z0-9]", "", low) for p in SECRET_PARTS) or SECRET_WORDS.intersection(words):
+                return True
+        text = urllib.parse.unquote(text)
+    return False
+
+
 # -- backends ----------------------------------------------------------------
 
 class WaybackBackend:
     name = "wayback"
 
     def lookup(self, url):
+        if carries_secret(url):
+            return None
         # the availability API wants the URL without its scheme
         q = "https://archive.org/wayback/available?url=" + urllib.parse.quote(ascii_url(url).split("://", 1)[-1], safe="/")
         req = urllib.request.Request(q, headers={"User-Agent": UA})
@@ -127,6 +150,8 @@ class WaybackBackend:
         return None
 
     def save(self, url):
+        if carries_secret(url):
+            return None
         req = urllib.request.Request("https://web.archive.org/save/" + ascii_url(url), headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=60) as r:
             loc = r.headers.get("Content-Location") or ""
@@ -354,7 +379,9 @@ class Links:
             time.sleep(1)
         saved = 0
         if self.enabled and self.backends:
-            for rec in self.store.links("archive_url IS NULL AND status != 'unknown'", (), BATCH_SAVE):
+            # the links no archive may see are left out here too, or the oldest of them would fill every run's batch
+            for rec in [r for r in self.store.links("archive_url IS NULL AND status != 'unknown'")
+                        if not carries_secret(r["url"])][:BATCH_SAVE]:
                 if self.archive(rec):
                     saved += 1
                 time.sleep(3)

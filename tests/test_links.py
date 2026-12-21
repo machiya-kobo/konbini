@@ -67,6 +67,31 @@ try:
 finally:
     links.urllib.request.urlopen = orig
 assert urls == ["https://web.archive.org/save/https://xn--bcher-kva.example/%E2%80%A6"], urls
+# a link that carries a sign-in never reaches an outside archive, by lookup or by save, and doesn't use up a run's batch
+secret = ["https://u:p@example.org/a", "https://u@example.org/a"] + ["https://example.org/a?x=1&%s=v" % k for k in (
+    "token", "access_token", "accessToken", "X-Amz-Signature", "X-Amz-Credential", "sig", "key", "api_key", "apikey", "API-Key",
+    "client_secret", "password", "passwd", "pwd", "auth", "auth%5Ftoken", "to%6Ben", "data[token]")] + [
+    "https://example.org/a?token=v", "https://example.org/a?x=1;sig=v", "https://example.org/a#access_token=v", "https://example.org/a;jsessionid=1?token=v",
+    "https://example.org/go?to=https%3A%2F%2Fother.example%2F%3Ftoken%3Dv", "https://example.org/go?to=https%3A%2F%2Fu%3Ap%40other.example%2F"]
+plain = ["https://example.org/a", "https://example.org/@me/post", "https://example.org/a?q=token", "https://example.org/a?keyword=x&author=y&design=z&monkey=1",
+         "https://example.org/token/key", "https://example.org/a?to=me@example.org", "https://example.org/a?id=3#part"]
+assert [u for u in secret if not links.carries_secret(u)] == [] and [u for u in plain if links.carries_secret(u)] == []
+class LinkStore(Store):
+    def links(self, where="", args=(), limit=100000):
+        return [{"url": u, "status": "live"} for u in secret + plain][:limit] if where.startswith("archive_url") else []
+sent = []
+def urlopen(req, timeout=None):
+    sent.append(req.full_url)
+    if "/available?" in req.full_url: raise OSError("no")
+    return WbResp()
+links.urllib.request.urlopen, sleep, links.time.sleep = urlopen, links.time.sleep, lambda s: None
+try:
+    for u in secret: assert links.WaybackBackend().lookup(u) is None and links.WaybackBackend().save(u) is None, u
+    assert sent == [], sent
+    lk = links.Links(LinkStore(), None, backends=[links.WaybackBackend()]); lk.collect = lambda: 0; lk.run_once()
+finally:
+    links.urllib.request.urlopen, links.time.sleep = orig, sleep
+assert len(sent) == len(plain) and all("v" not in u.split("=")[-1:] for u in sent), sent       # each plain link was looked up, no other
 # a dead non-ASCII link is dead, not an exception: the answer for it counts like any other
 assert links.Links(None, None).probe("https://example.invalid/\u2026") is None
 

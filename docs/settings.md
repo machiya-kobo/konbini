@@ -79,7 +79,7 @@ The link checker for the links in your cards' notes, and an optional Nogon (form
 
 | Setting | Default | |
 |---|---|---|
-| `KANBAN_ARCHIVE` | `none` | `none`: the link checker still visits the links in cards' notes to see if they are alive, but never contacts the Wayback Machine (snapshots already recorded still show). `wayback` (exactly this word; anything else counts as `none` and logs a warning): it also asks the Wayback Machine for a snapshot of each link and saves one (this sends the URL to archive.org) |
+| `KANBAN_ARCHIVE` | `none` | `none`: the link checker still visits the links in cards' notes to see if they are alive, but never contacts the Wayback Machine (snapshots already recorded still show). `wayback` (exactly this word; anything else counts as `none` and logs a warning): it also asks the Wayback Machine for a snapshot of each link and saves one (this sends the URL to archive.org; a link with a `user:pass@` or a parameter named like a token, key, secret, password or signature is never sent) |
 | `KANBAN_LINKS_USER_AGENT` | `konbini-links/1` | the link checker's User-Agent (add a contact URL for the sites it checks) |
 | `KANBAN_LINKS_SKIP_HOSTS` | — | more hosts the link checker never visits, comma-separated (loopback, `192.168.*`, `10.*`, `100.*`, `*.ts.net` and `archive.org` are always skipped) |
 | `KANBAN_NOGON_URL`, `KANBAN_NOGON_PUBLIC`, `KANBAN_COLD_MAP` | — | optional: Nogon (private copies of links, "pages I've read") and a cold-archive URL map |

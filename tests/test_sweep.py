@@ -104,7 +104,7 @@ try:
     assert "Notes ======= more <<<<<<< x" in text and "\n=======" not in text, text
     status, out = raw(port, "POST", "/api/cards", {"title": "???", "area": "projects", "board": "backlog"})
     assert status == 201, (status, out[-200:], sorted(os.listdir(d + "/Projects")))
-    assert os.path.exists(d + "/Projects/card.md") and not os.path.exists(d + "/Projects/.md"), os.listdir(d + "/Projects")
+    assert [n for n in os.listdir(d + "/Projects") if n.startswith("card-")] and not os.path.exists(d + "/Projects/.md"), os.listdir(d + "/Projects")
     assert raw(port, "POST", "/api/cards", {"title": ["x"], "area": "projects"})[0] == 422
     status, out = raw(port, "POST", "/api/cards", {"title": "Two\nlines\x07here", "area": "projects", "board": "backlog"})
     assert status == 201 and os.path.exists(d + "/Projects/Two lines here.md"), os.listdir(d + "/Projects")

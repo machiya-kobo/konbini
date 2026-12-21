@@ -29,8 +29,8 @@ import unicodedata
 import yaml
 
 from vaultkit.notes import read_file, safe_path
-from store import (note_front, read_front, tags_of, COLUMNS, CONFLICT_RE, FRONT_RE, GIT_SCOPE, PRIORITY_NAMES, PRIORITY_WORDS,
-                   VAULT, parse_note, repo_name, slugify)
+from store import (note_front, read_front, tags_of, COLUMNS, CONFLICT_RE, FRONT_RE, GIT_SCOPE, PHONE_CONFLICT, PRIORITY_NAMES,
+                   PRIORITY_WORDS, VAULT, parse_note, repo_name)
 
 EXPORT_IDLE = int(os.environ.get("KANBAN_EXPORT_IDLE", "120"))
 EXPORT_MAX = int(os.environ.get("KANBAN_EXPORT_MAX", "900"))
@@ -136,6 +136,27 @@ def agent_label(header):
     except UnicodeError:
         pass
     return one_line(header, 80)
+
+
+def new_slug(name):
+    """A new card's slug. Accents fold (é is e); a name with other letters or digits outside a-z and 0-9, which the slug
+    has no room for, gets eight characters of the name's hash, so two such names never share a slug and the same name
+    always gives the same one. Only for new cards: one that exists keeps the slug slugify() or its `project:` gives it."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if unicodedata.category(c) != "Mn")
+    slug = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")
+    if slug and not any(c.isalnum() and not c.isascii() for c in plain):
+        return slug
+    return "%s-%s" % (slug or "card", hashlib.sha256(unicodedata.normalize("NFC", name).encode("utf-8")).hexdigest()[:8])
+
+
+def file_name(title):
+    """A title as a note's file name (without .md), or "": no character a file system or a wikilink trips over, not the
+    name a sync tool gives a conflict copy (which is never read as a note), and at most 200 bytes, since a name can be
+    255 and most scripts take three a letter."""
+    name = re.sub(r'[\\/:*?"<>|#^\[\]]', "", title).strip().lstrip(".")[:100]
+    while PHONE_CONFLICT in name:
+        name = name.replace(PHONE_CONFLICT, " " + PHONE_CONFLICT.strip(" (") + " ")
+    return name.encode("utf-8")[:200].decode("utf-8", "ignore").strip()
 
 
 # Files AI agents read as their instructions wherever they lie: never a card's note, or its text would be orders to them.
@@ -490,7 +511,7 @@ class Writer:
         self.replace_file(self.full(rel), text)
 
     def replace_file(self, path, text):
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix="." + os.path.basename(path) + ".", suffix=".kanban-tmp")
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix="." + os.path.basename(path)[:40] + ".", suffix=".kanban-tmp")
         try:
             try:
                 shutil.copymode(path, tmp)
@@ -827,10 +848,10 @@ class Writer:
             col = str(fields.get("board") or fields.get("status") or "backlog").lower()
             if col not in COLUMNS:
                 raise WriteError(422, "board must be one of " + ", ".join(COLUMNS))
-            slug = slugify(fields.get("project") or title)
+            slug = new_slug(one_line(fields.get("project"), 120) or title)
             if self.store.card(slug):
                 raise WriteError(409, "a card with slug %s exists" % slug, code="exists", slug=slug)
-            name = re.sub(r'[\\/:*?"<>|#^\[\]]', "", title).strip().lstrip(".")[:100].strip() or slug   # a file name, never ".md"
+            name = file_name(title) or slug
             if agent_file(name):
                 raise WriteError(422, "%s.md is a file AI agents read as instructions, so a card can't have that name" % name)
             rel = os.path.join("Projects", name + ".md")

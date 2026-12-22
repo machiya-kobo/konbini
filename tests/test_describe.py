@@ -15,9 +15,9 @@ assert 'src="https://example.com/p.png"' in html, html                      # re
 # text that takes too much work to render is shown as it was written, escaped, on the card page and in the kit, and soon
 import time
 from kit import Kits
-deep = "<b onclick=x>" + "*a " * 6000 + "end"
+deep = "<b onclick=x>\n" + "~~~a\n" * 20000 + "end"            # too much for every Python-Markdown from 3.11 on
 start = time.time()
 for shown in (modern.describe(deep), Kits.html(None, deep)):
-    assert shown.startswith("<pre>&lt;b onclick=x&gt;*a *a ") and shown.endswith("end</pre>") and "<b" not in shown, shown[:200]
+    assert shown.startswith("<pre>&lt;b onclick=x&gt;\n~~~a\n~~~a\n") and shown.endswith("end</pre>") and "<b" not in shown, shown[:200]
 assert time.time() - start < 20, time.time() - start
 print("describe tests: all passed")

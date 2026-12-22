@@ -604,7 +604,13 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
   .card { padding: 10px 38px 11px 12px; }
   .card:hover { transform: none; box-shadow: none; }
   .card .more { width: 34px; height: 34px; font-size: 18px; top: 4px; right: 4px; }
-  input[type=text], select, textarea { font-size: 16px; padding: 8px 10px; }
+  .closeout button, details.wontdo > summary { padding: 9px 16px; font-size: 14px; line-height: 19px; }   /* Archive and Won't do, one height */
+  /* Roundup's switch: the four periods, then Previous, Next and Markdown in a row of their own (in one row they don't fit,
+     and Next wrapped away from Previous) */
+  .segmented.periodnav { display: flex; }
+  .segmented.periodnav > a { flex: 1 1 21%; min-height: 36px; display: grid; place-items: center; }
+  .segmented.periodnav > a:is(:first-child, :nth-last-child(-n+2)) { flex-basis: 30%; order: 1; }
+  input[type=text], select, textarea { padding: 8px 10px; }
   button, input[type=submit] { padding: 9px 16px; font-size: 14px; }
   dialog.newdlg { inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 560px; border-radius: 16px 16px 0 0;
     padding-bottom: calc(18px + var(--sab)); }
@@ -626,6 +632,17 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
   .postform input[type=text] { width: 100%; }
   .sheet .moves { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
   .sheet .moves .mv { padding: 9px 2px; font-size: 12px; }
+}
+
+/* ---- a finger: phones, and any touch screen (a phone on its side is wider than 760px) -------------------- */
+@media (max-width: 760px), (pointer: coarse) {
+  /* iOS zooms into a field under 16px. The second line outweighs the rules that give a field its own size */
+  input:not([type=checkbox], [type=radio], [type=submit]), select, textarea { font-size: 16px; }
+  .editform textarea, .newform textarea, .filterbar input[type=search], .filterbar select, .moveform select { font-size: 16px; }
+  /* small to look at, 44px to tap: a card's menu reaches from the card's corner to just before the title */
+  .card .more::after { content: ""; position: absolute; top: -5px; right: -5px; width: 44px; height: 44px; }
+  .card .title { margin-right: 11px; }
+  .sheet .close { top: 4px; right: 3px; width: 44px; height: 44px; padding: 0; outline-offset: -6px; border-radius: 14px; }   /* the focus ring stays small */
 }
 
 /* Mermaid diagrams in notes (board.js renders ```mermaid blocks) */

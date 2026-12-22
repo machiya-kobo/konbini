@@ -1413,7 +1413,7 @@ def posts(ctx, data, cards, show="ready"):
     tabs = [("ready", "Ready to Write"), ("progress", "In Progress"), ("skipped", "Skipped"), ("published", "Published")]
     chips = [segment("/posts?show=" + k, label, k == show, len(data.get(k) or [])) for k, label in tabs if data.get(k) or k in ("ready", show)]
     parts = ['<main class="posts">',
-             '<p class="none">Finished projects without a blog post. Write one, then mark the card <b>published</b>.</p>',
+             '<p class="none">Finished projects without a blog post. Write one, then mark the card <strong>published</strong>.</p>',
              segmented("Show", chips)]
     if show == "ready":
         parts.append('<ul class="postlist">%s</ul>' % ("".join(row(x) for x in data["ready"]) or '<li class="none"><b>All Written Up</b> Every finished project has a post, or was skipped.</li>'))

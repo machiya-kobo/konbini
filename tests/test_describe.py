@@ -12,4 +12,12 @@ assert '<code class="language-mermaid">' in html and '<code class="language-pyth
 assert "<table>" in html and "<td>1</td>" in html, html
 assert 'class="evil"' not in html and "onclick" not in html, html           # a class that isn't allowed goes, with the handler
 assert 'src="https://example.com/p.png"' in html, html                      # remote images keep loading here (the default)
+# text that takes too much work to render is shown as it was written, escaped, on the card page and in the kit, and soon
+import time
+from kit import Kits
+deep = "<b onclick=x>" + "*a " * 6000 + "end"
+start = time.time()
+for shown in (modern.describe(deep), Kits.html(None, deep)):
+    assert shown.startswith("<pre>&lt;b onclick=x&gt;*a *a ") and shown.endswith("end</pre>") and "<b" not in shown, shown[:200]
+assert time.time() - start < 20, time.time() - start
 print("describe tests: all passed")

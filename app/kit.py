@@ -16,7 +16,7 @@ from urllib.parse import quote, urlsplit
 from store import GIT_SCOPE, VAULT, _str, commit_filter
 from writer import lead_of
 from timeline import LINK_RE, clean, local_date, log_rows, parse_date, system_host
-from vaultkit import sanitize
+from common import rendered
 
 FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
 SYNC_RE = re.compile(r"<!--\s*project-sync:start\s*-->.*?<!--\s*project-sync:end\s*-->", re.S)
@@ -635,10 +635,8 @@ class Kits:
             time.sleep(every)
 
     def html(self, md):
-        """The kit page's body. The kit quotes the note (its overview, code, Log rows, links), and a note is data, never
-        code: the HTML goes through vaultkit's sanitizer like every rendered note (no script, handler or javascript:)."""
-        import markdown
-        return sanitize.clean(markdown.markdown(md, extensions=["tables", "fenced_code"], output_format="html"))
+        """The kit page's body: the kit quotes the note (its overview, code, Log rows, links)."""
+        return rendered(md)
 
     # -- the /posts view ---------------------------------------------------------
 

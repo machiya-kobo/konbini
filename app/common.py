@@ -5,6 +5,7 @@ import datetime
 import html
 
 from store import COLUMNS
+from vaultkit import limits, sanitize
 
 SHOWN = [c for c in COLUMNS if c != "archived"]
 FILTERS = ("area", "topic", "machine", "agent", "effort", "stream", "q")
@@ -126,6 +127,16 @@ PRIORITY_COLOR = {1: "red", 2: "yellow", 3: "comment"}
 
 def e(text):
     return html.escape(str(text or ""), quote=True)
+
+
+def rendered(md):
+    """Markdown as HTML for a page. What it quotes is a note, and a note is data, never code: the HTML goes through
+    vaultkit's sanitizer (no script, handler or javascript:). Text that takes too much work to render (vaultkit.limits)
+    is shown as it was written, so one note can't keep a page waiting."""
+    try:
+        return sanitize.clean(limits.convert(md, extensions=["tables", "fenced_code"], output_format="html"))
+    except limits.TooLarge:
+        return "<pre>%s</pre>" % e(md)
 
 
 class Ctx:

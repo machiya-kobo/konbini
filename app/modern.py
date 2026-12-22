@@ -10,10 +10,9 @@ from urllib.parse import quote
 
 from store import COLUMN_TITLES, WIKILINK_RE, repo_name, slugify, sort_key
 import goals as goalsmod
-import markdown
-from vaultkit import sanitize, shell
+from vaultkit import shell
 from common import (COLUMN_COLOR, KIND_MARK, PRIORITY_COLOR, SHOWN, collapse_history, e, event_line, facets, filter_cards,
-                    lane_of, qget, stale_days)
+                    lane_of, qget, rendered, stale_days)
 
 # The room key (vaultkit.shell): the seal, the wordmark, the icon files (static/icons/konbini-*), the localStorage keys.
 # The settings keep their KANBAN_ prefix (and envfile.load_for("kanban")) so existing installs need no change.
@@ -917,10 +916,8 @@ def dep_links(items):
 
 
 def describe(text):
-    """A card's description as HTML: Markdown, with [[links]] as their plain text, through the sanitizer like every
-    rendered note (no script, handler or javascript: survives)."""
-    md = WIKILINK_RE.sub(lambda m: m.group(2) or m.group(1), text)
-    return sanitize.clean(markdown.markdown(md, extensions=["tables", "fenced_code"], output_format="html"))
+    """A card's description as HTML: Markdown, with [[links]] as their plain text."""
+    return rendered(WIKILINK_RE.sub(lambda m: m.group(2) or m.group(1), text))
 
 
 def closed_note(col, closeout):

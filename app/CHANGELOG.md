@@ -15,7 +15,12 @@ What the board accepts, and what it keeps as it was. A few inputs that used to p
 - **A log line can't pass for the board's own event.** `POST /api/cards/<slug>/events` refuses the types the board and the garden write (`create`, `move`, `edit`, `topic_created`, `publish`, `unpublish`, `garden`, `suggest`, `unsuggest`) with 422.
 - **A `client_id` used again on another card is a new note.** It counts as a retry only for the same kind of change on the same card.
 - **Conflict markers never reach a commit,** whatever the note is called. A note that isn't UTF-8 no longer stops the export.
+- **One heavy note can't keep a page waiting.** A note full of unclosed brackets no longer stalls the calendar, the Now page, roundups or the writing kit, and a description that takes too much work to render is shown as it was written.
+- **While sign-in is down, only a browser gets in on your Tailscale login.** A room token or an app gets a 503 until it can be checked; it used to pass as you. An app's id sent in the old shared cookie counts as the app, not as you.
+- **`AGENTS.override` is refused** as a new card's name, like `AGENTS` (422).
+- **Fewer edits are refused.** A key written twice in a note's frontmatter is left once instead of giving a 422, and quoted keys and empty frontmatter work.
 - **Links that carry a sign-in stay here.** With `KANBAN_ARCHIVE=wayback`, a link with a `user:pass@` or a parameter named like a token, key, secret, password or signature is never sent to the Wayback Machine.
+- **vaultkit 0.43.1 → 0.44.0.** It needs Python 3.11 or later, as Konbini's docs already say; the image has 3.13.
 
 ## 0.33.2
 

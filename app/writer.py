@@ -26,8 +26,7 @@ import threading
 import time
 import unicodedata
 
-import yaml
-
+from vaultkit import frontmatter
 from vaultkit.notes import read_file, safe_path
 from store import (note_front, read_front, tags_of, COLUMNS, CONFLICT_RE, FRONT_RE, GIT_SCOPE, PHONE_CONFLICT, PRIORITY_NAMES,
                    PRIORITY_WORDS, VAULT, parse_note, rank_of, repo_name)
@@ -273,24 +272,6 @@ def set_lead(text, description):
 
 # -- frontmatter line editing ---------------------------------------------
 
-# What a double-quoted YAML string can't hold as it is (or folds, for the exotic line breaks): written as an escape.
-YAML_ESCAPE = re.compile("[\x7f-\x9f\u2028\u2029\ud800-\udfff\ufeff\ufffe\uffff]")
-
-
-def quoted(text):
-    """Text as a double-quoted YAML scalar (a JSON string is one)."""
-    return YAML_ESCAPE.sub(lambda m: "\\u%04x" % ord(m.group(0)), json.dumps(text, ensure_ascii=False))
-
-
-def reads_as(source, want):
-    """Whether a line of YAML loads as exactly `want`; whatever the parser raises is a no."""
-    try:
-        got = yaml.safe_load(source)
-        return type(got) is type(want) and got == want
-    except Exception:       # not only YAMLError: a day that doesn't exist is a ValueError
-        return False
-
-
 def is_date(text):
     """YYYY-MM-DD, and a day the calendar has."""
     try:
@@ -303,74 +284,25 @@ def scalar_text(value):
     return value.isoformat() if isinstance(value, datetime.date) else str(value)
 
 
-def yaml_scalar(value):
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        return repr(value)
-    text = scalar_text(value)
-    if is_date(text):
-        return text  # YAML date, like every note's date: field
-    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _./()+-]*", text) and not text.endswith(" ") and reads_as("k: " + text, {"k": text}):
-        return text
-    return quoted(text)
-
-
-def list_item(value):
-    """One block-list entry: a plain name (a repo) as it is when YAML reads it back as that same text, else quoted
-    (dependsOn's links, and names YAML would read as a number, a date or a boolean)."""
-    text = str(value)
-    if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*", text) and reads_as("- " + text, [text]):
-        return text
-    return quoted(text)
-
-
-def tag_item(tag):
-    """A tag's line in the tags: list: as it is when it reads back the same, else quoted."""
-    return tag if reads_as("- " + tag, [tag]) else quoted(tag)
-
-
 def same(value, got):
     """Whether what a note's frontmatter holds (got) is what the board meant to write (value)."""
-    if isinstance(value, list):
-        return isinstance(got, list) and [str(x) for x in got] == [str(x) for x in value]
     if isinstance(value, (bool, int, float)):
         return type(got) is type(value) and got == value
     return isinstance(got, (str, datetime.date)) and scalar_text(got) == scalar_text(value)
 
 
-def check_front(text, want, tags=None, before=None):
-    """The last look at a note before it is written: its frontmatter parses, holds every value in `want` (None or "":
-    the key is gone) and these tags, and, when `before` is the frontmatter it had, nothing else changed. A note that
-    fails is refused (422), so it reaches neither the disk nor git. Returns the frontmatter."""
+def check_front(text, want, tags):
+    """The last look at a new note before it is written: its frontmatter parses and holds every value in `want` and these
+    tags. A note that fails is refused (422), so it reaches neither the disk nor git. Returns the frontmatter."""
     fm, why = read_front(text)
     if fm is None:
         raise WriteError(422, "not saved: the note's %s" % (why or "frontmatter would be lost"))
-    bad = [k for k, v in want.items() if not (k not in fm if v in (None, "", []) else same(v, fm.get(k)))]
-    if tags is not None and tags_of(fm) != tags:
+    bad = [k for k, v in want.items() if not same(v, fm.get(k))]
+    if tags_of(fm) != tags:
         bad.append("tags")
-    if before is not None:
-        mine = set(want) | ({"tags"} if tags is not None else set())
-        bad += [str(k) for k in set(before) | set(fm)
-                if k not in mine and (k not in fm or k not in before or repr(fm[k]) != repr(before[k]))]
     if bad:
         raise WriteError(422, "not saved: the note's frontmatter wouldn't read back as written (%s)" % ", ".join(sorted(bad)[:5]))
     return fm
-
-
-def key_extent(lines, key):
-    """(start, end) of a top-level key and its continuation lines: indented ones, list items, and the empty lines
-    between them (a block scalar's paragraphs)."""
-    for i, line in enumerate(lines):
-        if re.match(r"^%s:(\s|$)" % re.escape(key), line):
-            end = i + 1
-            for j in range(i + 1, len(lines)):
-                if lines[j].startswith((" ", "\t", "- ")) and lines[j].strip():
-                    end = j + 1
-                elif lines[j].strip():
-                    break
-            return i, end
-    return None
 
 
 def line_ending(text):
@@ -380,36 +312,15 @@ def line_ending(text):
 
 
 def edit_front(text, scalars=None, tags=None):
-    m = FRONT_RE.match(text)
-    if not m:
-        raise WriteError(422, "note has no frontmatter")
-    before = note_front(text)
-    if before is None:
-        raise WriteError(422, "the note's frontmatter is not valid YAML")
-    eol = line_ending(m.group(0))
-    lines = m.group(1).split(eol)
-    for key, value in (scalars or {}).items():
-        ext = key_extent(lines, key)
-        if isinstance(value, list):
-            new = ["%s:" % key] + ["  - %s" % list_item(v) for v in value] if value else []
-        else:
-            new = [] if value in (None, "") else ["%s: %s" % (key, yaml_scalar(value))]
-        if ext:
-            lines[ext[0]:ext[1]] = new
-        elif new:
-            lines.extend(new)
-    if tags is not None:
-        ext = key_extent(lines, "tags")
-        block = ["tags:"] + ["  - %s" % tag_item(t) for t in tags]
-        if ext:
-            lines[ext[0]:ext[1]] = block
-        else:
-            lines[1:1] = block
-    inner = eol.join(lines)
-    start = m.start(1)
-    out = text[:start] + inner + text[m.end(1):]
-    check_front(out, scalars or {}, tags, before)
-    return out
+    """The note with these keys and tags set, by vaultkit's edit_front: it changes nothing else and reads its result back.
+    A list (dependsOn, repos) is written as text, whatever an edit elsewhere left in it. What can't be done is a 422."""
+    scalars = {k: [scalar_text(x) for x in v] if isinstance(v, list) else v for k, v in (scalars or {}).items()}
+    try:
+        return frontmatter.edit_front(text, scalars, tags)
+    except frontmatter.EditError as err:
+        raise WriteError(err.status, "not saved: " + err.message)
+    except UnicodeError:
+        raise WriteError(422, "not saved: the text holds something that isn't a character")
 
 
 def note_tags(text):
@@ -940,13 +851,13 @@ class Writer:
             lines = ["---"]
             for key, value in front.items():
                 if key == "tags":
-                    lines += ["tags:"] + ["  - " + tag_item(t) for t in tags]
+                    lines.append("tags: []")            # edit_front fills it in, in its place
                 elif key == "aliases":
                     lines.append("aliases: []")
                 elif value is not None:
-                    lines.append("%s: %s" % (key, yaml_scalar(value)))
+                    lines.append("%s: %s" % (key, frontmatter.yaml_scalar(value)))
             lines += ["---", "", "# " + title, ""]
-            note_text = "\n".join(lines)
+            note_text = edit_front("\n".join(lines), tags=tags)
             if description:
                 note_text = set_lead(note_text, description)
             fm = check_front(note_text, {k: v for k, v in front.items() if v is not None and k not in ("tags", "summary")}, tags)

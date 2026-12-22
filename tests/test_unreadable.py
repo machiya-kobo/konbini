@@ -8,7 +8,7 @@ sys.path.insert(0, APP)
 import yaml
 from store import Store, note_front, read_front, parse_note
 import writer as W
-from writer import Writer, WriteError, edit_front, yaml_scalar, list_item, tag_item, key_extent
+from writer import Writer, WriteError, edit_front
 
 NOTE = "---\ntitle: %s\ncreated: 2026-09-01\ntags:\n  - type/project\n  - area/projects\nproject: %s\nstatus: ready\n%s---\n# %s\n"
 BAD = {"month": "due: 2026-13-45\n", "day": "due: 2026-02-30\n", "hour": "at: 2026-01-01 25:00:00\n", "int": "n: !!int abc\n",
@@ -22,17 +22,21 @@ for name, line in BAD.items():
     assert note_front(text) is None and parse_note(text, "Projects/x.md") is None, name
 assert read_front("no frontmatter") == (None, "") and read_front(NOTE % ("a", "a", "", "a"))[1] == ""
 
-# writing a scalar: whatever the text, it reads back as that text
+# writing a value, a list's entry or a tag: whatever the text, it reads back as that text
 for text in ("2026-13-45", "2026-02-30", "0000-01-01", "2026-01-15", "007", "7", "true", "null", "1e3", "a: b", "# x", "- x", "",
              "a\u2028b", "a\x85b", "a\ufffeb", "\ufeffx", "京都", "２０２６-01-01", "'", '"', "\\", "=", "<<", "~", "x" * 5000, "9" * 5000):
-    for source, got in ((yaml_scalar(text), None), (list_item(text), None), (tag_item(text), None)):
-        got = yaml.safe_load("k:\n  - " + source)["k"][0]
-        assert (got.isoformat() if isinstance(got, datetime.date) else got) == text and isinstance(got, (str, datetime.date)), (text[:20], source[:40], got)
-assert yaml_scalar("2026-01-15") == "2026-01-15"                                  # a real date stays bare
+    out = edit_front(NOTE % ("V", "v", "", "V"), {"next": text, "dependsOn": [text, "[[A b]]"]}, ["type/project", text] if text else None)
+    fm = yaml.safe_load(out.split("---\n")[1])
+    got = fm.get("next", "")
+    assert (got.isoformat() if isinstance(got, datetime.date) else got) == text and isinstance(got, (str, datetime.date)), (text[:20], got)
+    assert fm["dependsOn"] == [text, "[[A b]]"] and (not text or fm["tags"][1] == text), (text[:20], fm)
+assert "next: 2026-01-15\n" in edit_front(NOTE % ("V", "v", "", "V"), {"next": "2026-01-15"})        # a real date stays bare
+# lists: links quoted, plain names bare, what a phone edit left as a number or a date written as text, an empty one removed
+text = edit_front(NOTE % ("L", "l", "repos: [a, b]\n", "L"), {"repos": ["kura", 2025, datetime.date(2026, 1, 2)], "dependsOn": ["[[Kura]]"]})
+assert 'repos:\n  - kura\n  - "2025"\n  - "2026-01-02"\n' in text and 'dependsOn:\n  - "[[Kura]]"\n' in text, text
+assert "repos" not in edit_front(text, {"repos": []}) and note_front(edit_front(text, {"repos": []}))["dependsOn"] == ["[[Kura]]"]
 
 # a block scalar's empty lines belong to its key
-lines = "a: 1\nsummary: |\n  one\n\n  two\n\nb: 2\nc:\n- x\n\n- y".split("\n")
-assert key_extent(lines, "summary") == (1, 5) and key_extent(lines, "c") == (7, 11) and key_extent(lines, "b") == (6, 7)
 text = NOTE % ("P", "p", "summary: |\n  one\n\n  two\n", "P")
 assert note_front(edit_front(text, {"summary": "NEW"}))["summary"] == "NEW"
 # one that ends the frontmatter isn't "changed" by a key added after it
@@ -40,10 +44,13 @@ for style in ("|", ">", "|-", ">+"):
     text = "---\ntitle: P\nstatus: ready\nsummary: %s\n  one\n\n  two\n---\n# P\n" % style
     assert note_front(edit_front(text, {"next": "go"}))["next"] == "go", style
 
-# an edit that can't be made without changing something else is refused
-for broken in ("next: a\nnext: b\n",):
-    try: edit_front(NOTE % ("D", "d", broken, "D"), {"next": "c"}); raise SystemExit("no error")
-    except WriteError as err: assert err.status == 422 and "next" in err.message, err.message
+# a key written twice is left once, a quoted key is that key, and frontmatter with nothing in it takes its first
+text = edit_front(NOTE % ("D", "d", "next: a\nnext: b\n", "D"), {"next": "c"}); assert text.count("next:") == 1 and note_front(text)["next"] == "c", text
+text = edit_front(NOTE % ("Q", "q", '"next": a\n', "Q"), {"next": "c"}); assert text.count("next") == 1 and note_front(text)["next"] == "c", text
+assert note_front(edit_front("---\n\n---\n# E\n", {"next": "c"})) == {"next": "c"}
+# an edit that can't be made is refused: frontmatter that isn't one key a line, text that isn't characters
+try: edit_front(NOTE % ("S", "s", "", "S"), {"next": "a\ud800"}); raise SystemExit("no error")
+except WriteError as err: assert err.status == 422, err.status
 try: edit_front("---\n{title: A, status: ready}\n---\n", {"next": "c"}); raise SystemExit("no error")
 except WriteError as err: assert err.status == 422, err.status
 
@@ -61,14 +68,15 @@ st.rebuild(); assert {c["slug"] for c in st.cards()} == made and not st.broken +
 for value in ("2026-13-45", "2026-02-30"):
     assert w.update("x", {"next": value, "stream": value, "goal": value, "blocked_by": value}, "me", "test")["next"] == value
 before, events = open(d + "/Projects/X.md").read(), len(st.events())
-real, W.yaml_scalar = W.yaml_scalar, lambda v: "2026-13-45" if v == "boom" else real(v)     # a scalar rule that got it wrong
+F = W.frontmatter
+real, F.yaml_scalar = F.yaml_scalar, lambda v: "2026-13-45" if v == "boom" else real(v)     # a scalar rule that got it wrong
 try:
     for call in (lambda: w.update("x", {"next": "boom"}, "me", "test"),
                  lambda: w.create({"title": "Boom", "area": "projects", "summary": "boom"}, "me", "test")):
         try: call(); raise SystemExit("no error")
         except WriteError as err: assert err.status == 422, err.status
 finally:
-    W.yaml_scalar = real
+    F.yaml_scalar = real
 assert open(d + "/Projects/X.md").read() == before and not os.path.exists(d + "/Projects/Boom.md") and len(st.events()) == events
 # the note stopped being a card since it was indexed: no 200 with nothing in it
 open(d + "/Projects/X.md", "w").write("---\ntitle: X\n---\n# X\n")

@@ -172,7 +172,7 @@ def file_name(title):
 
 
 # Files AI agents read as their instructions wherever they lie: never a card's note, or its text would be orders to them.
-AGENT_FILES = ("claude", "claude.local", "agents", "gemini")
+AGENT_FILES = ("claude", "claude.local", "agents", "agents.override", "gemini")
 
 
 def agent_file(name):

@@ -457,10 +457,12 @@ def pills(label, items, cls="", title=""):
         (" " + cls) if cls else "", e(label), ('<span class="pillabel">%s</span>' % e(title)) if title else "", "".join(items))
 
 
-def segment(href, text, current=False, count=None, page=False):
-    """One option of a view switch (machiya.css .segmented): the chosen one is the raised pill."""
-    return '<a href="%s"%s>%s%s</a>' % (
-        e(href), (' aria-current="%s"' % ("page" if page else "true")) if current else "", e(text),
+def segment(href, text, current=False, count=None, page=False, file=""):
+    """One option of a view switch (machiya.css .segmented): the chosen one is the raised pill. file: the link is a raw
+    file, by this name when the installed app shares or saves it (board.js, a[data-file])."""
+    return '<a href="%s"%s%s>%s%s</a>' % (
+        e(href), (' aria-current="%s"' % ("page" if page else "true")) if current else "",
+        (' data-file="%s"' % e(file)) if file else "", e(text),
         (' <span class="count">%d</span>' % count) if count is not None else "")
 
 
@@ -988,8 +990,8 @@ def detail(ctx, card, cards, events=(), claim=None, tagmsg="", pending="", readi
         ("Garden", ('%s<a class="chip link niwa" href="%s/n/%s">Niwa</a>' % ("" if card.get("publish") else "not published (preview, publish) ", e(GARDEN_URL), quote(note)))
          if GARDEN_URL else ""),
         ("Post", post_cell(card) if (card.get("post") or "none") != "none" else ""),
-        ("Writing kit", '<a href="/p/%s/kit">outline and facts</a> &middot; <a href="/p/%s/kit.md">markdown</a>'
-         % (quote(card["slug"]), quote(card["slug"]))),
+        ("Writing kit", '<a href="/p/%s/kit">outline and facts</a> &middot; <a href="/p/%s/kit.md" data-file="%s-kit.md">markdown</a>'
+         % (quote(card["slug"]), quote(card["slug"]), e(card["slug"]))),
         # The note is read in Kura and edited in Obsidian; the board shows the card and its description.
         ("Note", '%s%s%s' % (
             e(card["path"]), (' <a class="chip link kura" href="%s">Kura</a>' % e(kura_url(note))) if KURA_URL else "",
@@ -1003,14 +1005,14 @@ def detail(ctx, card, cards, events=(), claim=None, tagmsg="", pending="", readi
         '<main class="detail cardpage"><div class="cardgrid">'
         '<div class="cardmain"><h1 class="ntitle">%s</h1><p class="badges">%s</p>%s%s%s%s%s</div>'
         '<div class="cardside"><table class="detail">%s</table>%s%s%s</div></div>'
-        '<p class="foot"><a href="/">&larr; board</a> &middot; <a href="/api/cards/%s">json</a></p></main>'
+        '<p class="foot"><a href="/">&larr; board</a> &middot; <a href="/api/cards/%s" data-file="%s.json">json</a></p></main>'
         % (e(card["title"]), "".join(badges), closed_note(col, closeout), moves,
            closeout_forms(card) if col != "archived" else "", shown_description,
            edit_form(ctx, card, description, areas)
            + '<datalist id="goals">%s</datalist>' % "".join(
                '<option value="%s">' % e(v) for v in sorted({c["goal"] for c in cards if c.get("goal")}, key=str.lower)),
            table, tags_form(card, tagmsg, pending) + repos_form(card), reading,
-           history(ctx, events), quote(card["slug"])))
+           history(ctx, events), quote(card["slug"]), e(card["slug"])))
     return page(ctx, card["title"], board_header(ctx, counts_of(cards), card["title"], "") + body,
                 KANBAN_TABS, "board")
 
@@ -1300,7 +1302,8 @@ def roundup(ctx, r, cards):
                         [segment("/roundup?period=%s&date=%s" % (k, r["start"].isoformat()), k.title(), k == r["kind"], page=True)
                          for k in ("day", "week", "month", "year")] +
                         [segment("/roundup?period=%s&date=%s" % (r["kind"], r["next"].isoformat()), "Next \u203a"),
-                         segment("/roundup.md?period=%s&date=%s" % (r["kind"], r["start"].isoformat()), "Markdown")], "monthnav")
+                         segment("/roundup.md?period=%s&date=%s" % (r["kind"], r["start"].isoformat()), "Markdown",
+                                 file="roundup-%s-%s.md" % (r["kind"], r["start"].isoformat()))], "monthnav periodnav")
     parts = []
     for key, name, rows in r["sections"]:
         items = []
@@ -1373,14 +1376,14 @@ def kit_page(ctx, card, k, html, cards):
     tools = ('<div class="kittools">'
              '<button type="button" class="kit-share" data-url="/p/%s/kit.md" data-name="%s-kit.md">Share</button>'
              '<button type="button" class="kit-copy quiet" data-url="/p/%s/kit.md">Copy Markdown</button>'
-             '<a class="btn quiet" href="/p/%s/kit.md">kit.md</a><a class="btn quiet" href="/p/%s">Card</a>'
-             '<a class="btn quiet" href="/posts">Posts</a></div>' % (slug, e(card["slug"]), slug, slug, slug))
+             '<a class="btn quiet" href="/p/%s/kit.md" data-file="%s-kit.md">kit.md</a><a class="btn quiet" href="/p/%s">Card</a>'
+             '<a class="btn quiet" href="/posts">Posts</a></div>' % (slug, e(card["slug"]), slug, slug, e(card["slug"]), slug))
     body = ('<main class="detail kit"><h1 class="ntitle">Writing kit: %s</h1>'
             '<p class="badges"><span class="chip colchip col-%s">%s</span><span class="chip">%s</span>%s</p>'
             '%s%s<div class="nbody kitbody">%s</div>'
-            '<p class="foot"><a href="/posts">&larr; posts</a> &middot; <a href="/api/cards/%s/kit">json</a></p></main>'
+            '<p class="foot"><a href="/posts">&larr; posts</a> &middot; <a href="/api/cards/%s/kit" data-file="%s-kit.json">json</a></p></main>'
             % (e(card["title"]), e(card["board"] or "none"), e(COLUMN_TITLES.get(card["board"], "Unsorted")), when,
-               size_chips(k["size"]), tools, post_form(card), html, slug))
+               size_chips(k["size"]), tools, post_form(card), html, slug, e(card["slug"])))
     return page(ctx, "Writing Kit: " + card["title"],
                 board_header(ctx, counts_of(cards), "Writing kit", "posts") + body, KANBAN_TABS, "posts")
 

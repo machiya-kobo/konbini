@@ -570,16 +570,20 @@ if (OB) {
   setInterval(() => { if (outbox.some((o) => o.state === "waiting")) flushNow(); }, 30000);
   if (OB.channel) OB.channel.addEventListener("message", () => { if (!flushing) showOutbox(); });
 }
+async function fileOf(url, name) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("the board answered " + r.status);
+  return new File([await r.blob()], name, { type: name.endsWith(".json") ? "application/json" : "text/markdown" });
+}
 for (const b of $$(".kit-share, .kit-copy")) {
   b.addEventListener("click", async () => {
     try {
-      const md = await (await fetch(b.dataset.url)).text();
-      const file = new File([md], b.dataset.name || "kit.md", { type: "text/markdown" });
+      const file = await fileOf(b.dataset.url, b.dataset.name || "kit.md");
       if (b.classList.contains("kit-share") && navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file], title: file.name });
         return;
       }
-      await navigator.clipboard.writeText(md);
+      await navigator.clipboard.writeText(await file.text());
       toast("Markdown copied");
     } catch (e) {
       if (e && e.name !== "AbortError") toast("Couldn't share: " + e.message);
@@ -587,6 +591,35 @@ for (const b of $$(".kit-share, .kit-copy")) {
   });
 }
 if (!(navigator.canShare)) for (const b of $$(".kit-share")) b.remove();
+
+// A raw file (a card's JSON, a kit's or Roundup's Markdown) opens in place of the app, and the installed app has no way back
+// from it: there it goes to the share sheet, or is saved where files can't be shared. A browser tab opens it as before.
+if (standalone) {
+  for (const a of $$('footer a[href="/api/cards"]')) a.dataset.file = "cards.json";
+  document.addEventListener("click", async (ev) => {
+    const a = ev.target instanceof Element ? ev.target.closest("a[data-file]") : null;
+    if (!a || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    ev.preventDefault();
+    try {
+      const file = await fileOf(a.href, a.dataset.file);
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: file.name });
+          return;
+        } catch (e) {
+          if (e && e.name === "AbortError") return;                // the sheet was closed
+        }
+      }
+      const save = document.createElement("a");
+      save.href = URL.createObjectURL(file);
+      save.download = file.name;
+      save.click();
+      setTimeout(() => URL.revokeObjectURL(save.href), 60000);
+    } catch (e) {
+      toast("Couldn't get the file: " + e.message);
+    }
+  });
+}
 
 // -- inline edit: click a card's "next:" line to change it in place -------
 document.addEventListener("click", (ev) => {

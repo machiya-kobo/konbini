@@ -23,9 +23,11 @@ SYNC_RE = re.compile(r"<!--\s*project-sync:start\s*-->.*?<!--\s*project-sync:end
 HEAD_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 FENCE_RE = re.compile(r"```([\w+.-]*)[^\n]*\n(.*?)```", re.S)
 CHECK_RE = re.compile(r"^\s*[-*] \[([ xX])\]\s+(.*)$")
-EMBED_RE = re.compile(r"!\[\[([^\]|]+)(?:\|([^\]]*))?\]\]")
-MDIMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)[^)]*\)")
-MDLINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\((https?://[^)\s]+)\)")
+# Every part has a longest length and is never given back once read (`}+`), so a note full of brackets that close nothing
+# is read once, not once a bracket.
+EMBED_RE = re.compile(r"!\[\[([^\]|]{1,1024}+)(?:\|([^\]]{0,1024}+))?\]\]")
+MDIMG_RE = re.compile(r"!\[([^\]]{0,1024}+)\]\(([^)\s]{1,4096}+)[^)]{0,1024}+\)")
+MDLINK_RE = re.compile(r"(?<!!)\[([^\]]{1,1024}+)\]\((https?://[^)\s]{1,4096}+)\)")
 BARE_URL_RE = re.compile(r"(?<![(\[<`\"'/])https?://[^\s)\]>`\"']+")
 FIX_RE = re.compile(r"\b(fix|fixed|fixes|bug|bugs|broke|broken|fail|failed|failure|crash|wedg\w*|regress\w*|"
                     r"workaround|issue|problem|gotcha|hang|hung|timeout|error|stutter\w*)\b", re.I)

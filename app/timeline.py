@@ -19,12 +19,13 @@ import subprocess
 from zoneinfo import ZoneInfo
 
 from store import UNNAMED, VAULT, _str, commit_filter, tags_of
+from vaultkit.front import WIKILINK_RE
 from vaultkit.notes import read_notes
 
 TZ = ZoneInfo(os.environ.get("TZ") or "UTC")      # the board's days (calendar, roundups): set TZ in the deploy
 ROW_RE = re.compile(r"^\|\s*(\d{4}-\d{2}-\d{2})\s*\|(.*)\|\s*$")
 TAGS_RE = re.compile(r"#[\w/-]+")
-LINK_RE = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]")
+LINK_RE = WIKILINK_RE      # vaultkit's: it reads a text once, however many brackets in it close nothing
 # commits left out of the calendar: KANBAN_SKIP_COMMITS (everywhere) and KANBAN_CALENDAR_SKIP_COMMITS (commits the events
 # and Log tables already cover), comma-separated subject prefixes
 SKIP_COMMITS = commit_filter("KANBAN_SKIP_COMMITS", "KANBAN_CALENDAR_SKIP_COMMITS")

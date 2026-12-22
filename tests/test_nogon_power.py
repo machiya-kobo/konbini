@@ -7,14 +7,16 @@ from urllib.parse import urlencode
 
 APP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app")
 BOARD = "https://board.example.test"
-ROOM, TOKEN, SID = "mhr_" + "R" * 43, "mht_" + "T" * 43, "mhs_" + "A" * 43
+ROOM, TOKEN, SID, OLD = "mhr_" + "R" * 43, "mht_" + "T" * 43, "mhs_" + "A" * 43, "mhs_" + "B" * 43
+KINDS = {ROOM: "room", TOKEN: "token", SID: "app", OLD: "browser"}        # what the helper says each one is
 
 
 class Helper(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
-        ok = self.path == "/healthz" or self.headers.get("X-Machiya-Session") in (ROOM, TOKEN, SID)
-        body = json.dumps({"username": "owner", "user_id": 1, "room": BOARD} if ok else {}).encode()
+        cred = self.headers.get("X-Machiya-Session")
+        ok = self.path == "/healthz" or cred in KINDS
+        body = json.dumps({"username": "owner", "user_id": 1, "room": BOARD, "kind": KINDS.get(cred, "")} if ok else {}).encode()
         self.send_response(200 if ok else 401); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
 
@@ -111,6 +113,18 @@ try:
             assert status == 201, (status, card)
             made_by = [l for l in open(d + "/Projects/%s.md" % title).read().replace('"', "").splitlines() if l.startswith("created_by:")]
             assert made_by == ["created_by: owner@example.com (%s)" % via], made_by
+    # an app's id in the old shared cookie is still the app's; a browser's id there is a browser's
+    APPCOOKIE, OLDCOOKIE = {"Cookie": "machiya_sso=" + SID}, {"Cookie": "machiya_sso=" + OLD}
+    status, out = lane(APPCOOKIE, "evil", **PAGE); assert status == 403, (status, out)
+    status, ev = note(APPCOOKIE, **PAGE); assert status == 201 and (ev["agent"], ev["via"]) == ("app", "app"), ev
+    status, ev = note(OLDCOOKIE, **PAGE); assert status == 201 and (ev["agent"], ev["via"]) == ("web", "nogon"), ev
+    # and a cookie is a cookie, whoever's: another site's page can't write with it
+    for cred in (BROWSER, APPCOOKIE, OLDCOOKIE):
+        assert note(cred, Origin="https://evil.example.test", X_Agent="pm@vm")[0] == 403
+        assert call(port, "POST", "/move", cred, {"slug": "kura", "board": "done"}, form=True, Origin="https://evil.example.test")[0] == 403
+        assert call(port, "PUT", "/api/prefs", cred, {"prefs": {"theme": "night"}}, Origin="https://evil.example.test")[0] == 403
+        assert call(port, "POST", "/signout", cred, {}, form=True, Origin="https://evil.example.test")[0] == 403
+    assert "evil" not in open(d + "/Projects/Kura.md").read()
     # events from before `via` are read, and the roundup names neither a token nor an app without a label
     evs = call(port, "GET", "/api/cards/kura/events", BROWSER)[1]["events"]
     assert "via" not in evs[-1] and evs[-1]["body"] == "before via" and all(e.get("via") for e in evs[:-1]), evs[-2:]
@@ -125,6 +139,13 @@ try:
     assert lane(TAIL, "crafts", **PAGE)[0] == 200
     ev = last(port, TAIL); assert (ev["agent"], ev["via"]) == ("web", "fallback"), ev
     assert lane(TAIL, "more", X_Agent="bot")[0] == 403
+    # but not for a token, an app or an id in the old cookie: nobody can check them now, so they're refused, not the owner
+    for cred in (ROBOT, SHIORI, APPCOOKIE):
+        for headers in (PAGE, {"X_Agent": "pm@vm"}):
+            status, out = lane(dict(cred, **TAIL), "evil", **headers); assert status == 503, (cred, headers, status, out)
+        assert call(port, "GET", "/api/cards", dict(cred, **TAIL))[0] == 503
+    assert lane(dict(BROWSER, **TAIL), "again", **PAGE)[0] == 200                      # this board's own cookie is a browser's
+    assert "evil" not in open(d + "/Projects/Kura.md").read()
 finally:
     for p in procs: p.kill()
 print("nogon power tests: all passed")

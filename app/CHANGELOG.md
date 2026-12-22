@@ -3,6 +3,19 @@
 Konbini follows [SemVer](https://semver.org). Before 1.0, a new feature, a changed default or setting, or a changed
 API field is a minor bump; a fix, wording or internal change is a patch.
 
+## 0.34.2
+
+Small fixes on a phone. Nothing to set.
+
+- **A raw file no longer traps you in the installed app.** A card's `json`, the blog kit's files, Roundup's Markdown and the footer's `json` opened as plain text with no way back. The app hands them to the share sheet now, or downloads them. A browser tab opens them as before.
+- **Back is a quiet arrow** in the installed app, as in Kura and Niwa. It was a solid blue block.
+- **Typing no longer zooms the page.** Every field is 16px on a touch screen, the description box too: iOS zooms in on anything smaller.
+- **Easier to tap.** A card's ⋯ and a sheet's × answer to a finger over 44px. They look the same.
+- **Roundup's switch is two rows on a phone**: Day to Year, then Previous, Next and Markdown. Next used to wrap away from Previous.
+- **Posts** says "mark the card published." in one sentence, on a computer too, and Archive and Won't do… are the same height on a card.
+- **The Rooms menu has room for a finger.** Its rows are 44px high, Sign Out stands apart from Settings, and the menu scrolls when the screen is too low for it, as on a phone on its side.
+- vaultkit 0.44.2 → 0.44.3. After the update, an open page shows "New Version · Reload" once.
+
 ## 0.34.1
 
 Pages you read offline. Nothing to set.

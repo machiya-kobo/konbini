@@ -31,7 +31,7 @@ import yaml
 import vaultkit.notes
 from vaultkit.front import (CONFLICT_RE, FRONT_RE, PHONE_CONFLICT, WIKILINK_RE, _str, _unlink,  # noqa: F401
                             load_yaml, tags_of)
-from vaultkit.notes import RACY_NS, read_file
+from vaultkit.notes import RACY_NS, for_log, read_file
 
 
 def plain(value):
@@ -362,11 +362,11 @@ class Store:
         self.phone_conflicts = sorted(phone)
         self.legacy = legacy
         for rel, why in broken + unreadable:
-            print("import: %s: %s" % (rel, why), flush=True)
+            print("import: %s: %s" % (for_log(rel), why), flush=True)
         seen_before = getattr(self, "_legacy_logged", set())
         now = {(x["path"], x["field"]) for x in legacy}
         for path, field in sorted(now - seen_before):        # once per note and field set, not on every import
-            print("import: %s: old field names ignored: %s (see the Machiya frontmatter schema)" % (path, field), flush=True)
+            print("import: %s: old field names ignored: %s (see the Machiya frontmatter schema)" % (for_log(path), field), flush=True)
         self._legacy_logged = now
         return cards
 
@@ -453,7 +453,7 @@ class Store:
             if known:
                 self.note_once(*known)
                 return ""
-            print("git %s failed: %s" % (" ".join(a for a in args if not a.startswith("user.")), err), flush=True)
+            print(for_log("git %s failed: %s" % (" ".join(a for a in args if not a.startswith("user.")), err)), flush=True)
             return ""
 
     def note_once(self, key, message):

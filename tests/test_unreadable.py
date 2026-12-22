@@ -83,6 +83,17 @@ open(d + "/Projects/X.md", "w").write("---\ntitle: X\n---\n# X\n")
 try: w.update("x", {"next": "y"}, "me", "test"); raise SystemExit("no error")
 except WriteError as err: assert err.status == 409, err.status
 
+# a line break in a file's name doesn't start a log line of its own
+d = tempfile.mkdtemp(); os.makedirs(d + "/Projects"); os.makedirs(d + "/.board/events"); open(d + "/.board/events/2026-01.jsonl", "w").close()
+subprocess.run(["git", "-C", d, "init", "-q"], check=True)
+open(d + "/Projects/a\nforged: bad.md", "w").write(NOTE % ("B", "b", BAD["month"], "B"))
+open(d + "/Projects/c\nforged: marks.md", "w").write(NOTE % ("C", "c", "", "C") + "<<<<<<< ours\na\n=======\nb\n>>>>>>> x\n")
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    st = Store(d + "/.db/k.db", d); st.rebuild(); Writer(st).commit(force=True); st.git("show", "HEAD:Projects/e\nforged: git.md")
+log = out.getvalue()
+assert "import: Projects/a\\nforged: bad.md: " in log and "conflict markers in Projects/c\\nforged: marks.md" in log \
+    and "git show HEAD:Projects/e\\nforged: git.md failed" in log and "\nforged" not in log, log
+
 # a whole board: it starts with every kind of bad note in the vault, says which, and its pages answer
 SERVER = textwrap.dedent("""
     import sys

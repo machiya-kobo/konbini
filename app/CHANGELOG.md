@@ -20,7 +20,8 @@ What the board accepts, and what it keeps as it was. A few inputs that used to p
 - **`AGENTS.override` is refused** as a new card's name, like `AGENTS` (422).
 - **Fewer edits are refused.** A key written twice in a note's frontmatter is left once instead of giving a 422, and quoted keys and empty frontmatter work.
 - **Links that carry a sign-in stay here.** With `KANBAN_ARCHIVE=wayback`, a link with a `user:pass@` or a parameter named like a token, key, secret, password or signature is never sent to the Wayback Machine.
-- **vaultkit 0.43.1 → 0.44.0.** It needs Python 3.11 or later, as Konbini's docs already say; the image has 3.13.
+- **A note's file name stays on one log line,** whatever characters are in it.
+- **vaultkit 0.43.1 → 0.44.1.** It needs Python 3.11 or later, as Konbini's docs already say; the image has 3.13. It works with Python-Markdown 3.11 to 3.11.4.
 
 ## 0.33.2
 

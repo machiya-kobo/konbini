@@ -27,7 +27,7 @@ import time
 import unicodedata
 
 from vaultkit import frontmatter
-from vaultkit.notes import read_file, safe_path
+from vaultkit.notes import for_log, read_file, safe_path
 from store import (note_front, read_front, tags_of, COLUMNS, CONFLICT_RE, FRONT_RE, GIT_SCOPE, PHONE_CONFLICT, PRIORITY_NAMES,
                    PRIORITY_WORDS, VAULT, parse_note, rank_of, repo_name)
 
@@ -924,11 +924,11 @@ class Writer:
                 # exported (the board shows the alert until someone fixes the note)
                 self.git("--literal-pathspecs", "reset", "-q", "--", *bad)       # names, not patterns
                 self.error = "not committed: git conflict markers in " + ", ".join(bad[:3])
-                print("export: " + self.error, flush=True)
+                print("export: " + for_log(self.error), flush=True)
             if self.store.git("diff", "--cached", "--name-only").strip():
                 self.git("commit", "-q", "-m", msg)
             self.pending = [("", "held back: " + ", ".join(bad[:3]))] if bad else []
-            print("export: " + msg, flush=True)
+            print("export: " + for_log(msg), flush=True)
 
     def ahead(self):
         out = self.store.git("rev-list", "--count", "@{u}..HEAD").strip()
@@ -1048,7 +1048,7 @@ class Writer:
                 len(subjects), "; ".join(s.replace("board: ", "") for s in subjects[:4]))
             self.git("commit", "-q", "-m", msg + "\n\nReplayed onto upstream after a conflicting edit.")
         for n in notes:
-            print("sync: replay: " + n, flush=True)
+            print("sync: replay: " + for_log(n), flush=True)
             self.dropped = (self.dropped + [(time.time(), n)])[-10:]
         print("sync: rebase conflicted; replayed %d file(s) onto %s" % (len(merged), upstream[:8]), flush=True)
         return True

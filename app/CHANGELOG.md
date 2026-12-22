@@ -3,6 +3,15 @@
 Konbini follows [SemVer](https://semver.org). Before 1.0, a new feature, a changed default or setting, or a changed
 API field is a minor bump; a fix, wording or internal change is a patch.
 
+## 0.34.1
+
+Pages you read offline. Nothing to set.
+
+- **A slow connection no longer shows "Offline".** A page you hadn't opened before showed the offline page when it took longer than 2.5 seconds, as when a phone's VPN is waking up. Konbini waits for it now, and says "Offline" only when the connection fails.
+- **A deleted card doesn't stay readable offline.** Once its address has answered "Not Found", the copy on that device goes.
+- **Try Again** on the offline page opens the page you asked for. It went to the home page.
+- vaultkit 0.44.1 → 0.44.2. After the update, an open page shows "New Version · Reload" once.
+
 ## 0.34.0
 
 What the board accepts, and what it keeps as it was. A few inputs that used to pass are now refused.

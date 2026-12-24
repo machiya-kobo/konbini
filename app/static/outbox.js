@@ -41,15 +41,20 @@
       t.onerror = t.onabort = () => reject(t.error);
     });
   }
+  // The stand-in slug of a card made here, until the board gives it one. No title gives a slug with a "~" (new_slug), and a
+  // card called "Tmp something" is the board's like any other. Up to 0.34.4 it began "tmp-": those are told only by the new
+  // card stored beside them, and without one the change is sent: the board then says that there is no such card.
+  const standIn = () => "tmp~" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const isNew = (slug, ops) => /^tmp~[0-9a-z]{8,13}$/.test(slug || "") || (ops || []).some((o) => o.kind === "create" && o.tmp === slug);
+  const NOCARD = "Its new card isn't here any more, so this can't be sent.";
   // A change to a card made here can be sent only once that card is: it waits as long as its new card does, and is
   // refused, with its text, while that is refused or when it is gone. -> the entries this changed
-  const orphan = (op) => op.kind !== "create" && /^tmp-/.test(op.slug || "");
   function settle(ops) {
     return ops.filter((op) => {
-      if (!orphan(op)) return false;
+      if (op.kind === "create" || !isNew(op.slug, ops)) return false;
       const made = ops.find((o) => o.kind === "create" && o.tmp === op.slug);
       const why = made && made.state === "waiting" ? "" : made ? "Its new card wasn't saved. Send that again, and this goes with it."
-        : "Its new card isn't here any more, so this can't be sent.";
+        : NOCARD;
       if (why ? op.state === "refused" && op.note && op.note.why === why : op.state === "waiting") return false;
       op.state = why ? "refused" : "waiting";
       if (why) op.note = { why }; else delete op.note;
@@ -106,7 +111,7 @@
     });
   }
   function adopt(o, op) {
-    if (!orphan(o) || o.slug !== op.tmp) return false;
+    if (o.kind === "create" || o.slug !== op.tmp) return false;
     o.slug = op.created;
     o.state = "waiting";
     delete o.note;
@@ -202,7 +207,7 @@
     for (const op of ops) {
       if (op.state === "conflict") { held.add(op.slug); out.conflicts++; continue; }
       if (op.state === "refused") { out.refused++; continue; }
-      if (out.offline || out.signin || held.has(op.slug) || orphan(op)) {
+      if (out.offline || out.signin || held.has(op.slug) || op.kind !== "create" && isNew(op.slug, ops)) {
         out.waiting++;
         continue;
       }
@@ -263,7 +268,14 @@
     await put(op);
     changed();
   }
-  async function drop(id) { await remove(id); changed(); }
+  async function drop(id) {
+    const ops = await all(), op = ops.find((o) => o.id === id) || {};
+    await remove(id);
+    if (op.kind === "create") {                                    // its changes stay, to read
+      for (const o of ops) if (o.kind !== "create" && o.slug === op.tmp) await put(Object.assign(o, { state: "refused", note: { why: NOCARD } }));
+    }
+    changed();
+  }
   // Ask the worker to send when the connection is back (Chromium's Background Sync); elsewhere the pages send on their
   // next load, when the browser goes online, and when the tab comes back.
   async function sync() {
@@ -273,5 +285,5 @@
     } catch (e) { /* no worker, or no Background Sync */ }
   }
 
-  self.KonbiniOutbox = { FIELDS, SYNC, all, busy, orphan, add, put, drop, keep, again, flush, sync, norm, channel };
+  self.KonbiniOutbox = { FIELDS, SYNC, all, busy, isNew, standIn, add, put, drop, keep, again, flush, sync, norm, channel };
 })();

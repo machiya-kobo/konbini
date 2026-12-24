@@ -175,7 +175,7 @@ function formOp(form, action, data) {
   if (path === "/new" || path === "/share") {
     const title = get("title") || get("url") || get("text");
     if (!title) return null;
-    const tmp = "tmp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    const tmp = OB.standIn();
     // a share is sent as it is: the board makes the card's title, summary and description from it (writer.shared_card)
     if (path === "/share") {
       return { kind: "create", path, slug: tmp, tmp, title: title.length > 120 ? title.slice(0, 119) + "…" : title, label: "New card",
@@ -319,9 +319,9 @@ function openSheet(card) {
       '<button type="button" class="quiet" data-prio="' + v + '">' + l + '</button>').join("") + '</div>'
     + '<div class="acts"><button type="button" data-act="next">Edit next…</button>'
     + '<button type="button" data-act="note">Add a comment…</button>'
-    + (/^tmp-/.test(d.slug) ? "" : '<a href="/p/' + encodeURIComponent(d.slug) + '">Open card</a>'
+    + (isNew(d.slug) ? "" : '<a href="/p/' + encodeURIComponent(d.slug) + '">Open card</a>'
       + '<a href="/p/' + encodeURIComponent(d.slug) + '/kit">Writing kit</a>')
-    + (d.board !== "archived" && !/^tmp-/.test(d.slug) ? '<button type="button" data-act="archive">Archive</button>'
+    + (d.board !== "archived" && !isNew(d.slug) ? '<button type="button" data-act="archive">Archive</button>'
       + '<button type="button" data-act="wontdo">Won’t do…</button>' : "")
     + (d.garden ? '<a href="' + esc(d.garden) + '">Read in the Garden</a>' : "")
     + (d.kura ? '<a href="' + esc(d.kura) + '">View in Kura</a>' : "")
@@ -420,6 +420,8 @@ function cardOp(d, fields, comment, extra) {
   if (extra) Object.assign(body, extra);                       // how a card was closed (outcome, reason)
   return { kind: "form", slug: d.slug, title: d.title || d.slug, label: labelOf(mine, comment, extra), body, mine };
 }
+// A card made on this device that the board doesn't have yet: `slug` is its stand-in
+const isNew = (slug) => !!OB && OB.isNew(slug, outbox);
 async function busy(slug) {
   try { return !!OB && await OB.busy(slug); } catch (e) { return false; }
 }
@@ -429,7 +431,7 @@ async function queue(op, quiet) {
   OB.sync();
   await showOutbox();
   if (!quiet) {
-    const late = OB.orphan(op) && (outbox.find((o) => o.id === op.id) || {}).state === "refused";
+    const late = isNew(op.slug) && (outbox.find((o) => o.id === op.id) || {}).state === "refused";
     toast(late ? "Kept with its new card, which isn't saved yet." : "Saved on this device. It sends when you're online.", 3000);
   }
   return true;
@@ -438,7 +440,7 @@ async function queue(op, quiet) {
 // card the board doesn't have yet: the change goes with it.
 // -> "sent" | "queued"; a refusal from the board is thrown as before.
 async function attempt(op, online) {
-  if (OB && (navigator.onLine === false || OB.orphan(op) || await busy(op.slug))) {
+  if (OB && (navigator.onLine === false || isNew(op.slug) || await busy(op.slug))) {
     if (await queue(op)) return "queued";
     throw new TypeError("offline");
   }
@@ -480,7 +482,7 @@ function markCard(el, state = (outbox.filter((o) => o.slug === el.dataset.slug).
 }
 // New cards that were just sent: their stand-ins on this page are the board's cards from here on
 function named(made) {
-  for (const el of $$('.card[data-slug^="tmp-"]')) if ((made || {})[el.dataset.slug]) el.dataset.slug = made[el.dataset.slug];
+  for (const el of $$(".card")) if (Object.hasOwn(made || {}, el.dataset.slug)) el.dataset.slug = made[el.dataset.slug];
 }
 // A new card made offline: a stand-in at the top of its lane's Backlog until the board has it
 function stubCard(op) {
@@ -575,7 +577,7 @@ function drawOutbox() {
   const drafts = new Map($$("li[data-id]", outDlg).map((li) => [li.dataset.id, fieldsOf(li)]));     // a redraw keeps what is being typed
   const rows = outbox.map((op) => {
     const gone = op.note && op.note.gone;
-    const lost = op.state === "refused" && OB.orphan(op);         // it goes with its new card, or not at all
+    const lost = op.state === "refused" && op.kind !== "create" && isNew(op.slug);         // it goes with its new card, or not at all
     const acts = lost ? '<button type="button" class="quiet" data-drop>Dismiss</button>' : op.state === "refused" ? '<button type="button" data-again>Send Again</button><button type="button" class="quiet" data-drop>Dismiss</button>'
       : gone ? '<button type="button" class="quiet" data-drop>Dismiss</button>'
       : op.state === "conflict" ? '<button type="button" data-keep>Keep Mine</button><button type="button" class="quiet" data-drop>Use the Board’s</button>' : "";
@@ -1011,8 +1013,8 @@ if (board) {
             const from = {};
             for (const c of cards) from[c.dataset.slug] = c === ev.item ? ev.from.dataset.board : c.dataset.board;
             // offline it waits in the outbox; a card made offline isn't on the board to order yet, so only its column goes
-            const item = ev.item, real = slugs.filter((x) => !/^tmp-/.test(x));
-            const op = /^tmp-/.test(item.dataset.slug)
+            const item = ev.item, real = slugs.filter((x) => !isNew(x));
+            const op = isNew(item.dataset.slug)
               ? cardOp(Object.assign({}, item.dataset, { board: ev.from.dataset.board }), { board: to.dataset.board })
               : { kind: "order", slug: item.dataset.slug, title: item.dataset.title, label: labelOf({ board: to.dataset.board }),
                   body: { board: to.dataset.board, slugs: real, from: Object.fromEntries(real.map((x) => [x, from[x]])) },

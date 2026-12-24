@@ -9,7 +9,7 @@ COMBOS = [(e, s) for e in ("chromium", "webkit") for s in rig.SIZES]
 board = rig.Board(["%s %s %s" % (c, e, s) for c in ("Dismissed", "Stuck", "Mine", "Other") for e, s in COMBOS])
 check, card = rig.check, board.card
 LI = 'dialog.outbox li:has(b:text-is("%s"))'
-STUB = '.card[data-slug^="tmp-"]'
+STUB = '.card[data-slug^="tmp~"]'
 
 
 def names(label):
@@ -111,16 +111,58 @@ def put_right(br, size, label):
     tab.ctx.close()
 
 
+def stored(tab, *ops):
+    """Entries as an older version left them."""
+    tab.page.evaluate("""(ops) => new Promise((done, no) => { const r = indexedDB.open("konbini-outbox", 1); r.onerror = no;
+        r.onsuccess = () => { const t = r.result.transaction("ops", "readwrite"); t.oncomplete = () => { r.result.close(); done(1); };
+          for (const op of ops) t.objectStore("ops").add(Object.assign({ at: new Date().toISOString(), state: "waiting" }, op)); }; })""", list(ops))
+
+
+OLD = "tmp-mxzk3p8qa1b2c"                                          # as 0.34.4 made them
+
+
+def old_change(text):
+    return {"kind": "form", "slug": OLD, "title": "An old idea", "label": "Comment: " + text, "mine": {"board": "wip"},
+            "body": {"board": "wip", "o_board": "backlog", "comment": text}}
+
+
+def old_create(title):
+    return {"kind": "create", "slug": OLD, "tmp": OLD, "title": title, "label": "New card",
+            "body": {"title": title, "area": "projects", "board": "backlog"}}
+
+
+def old_style(br, size, label):
+    """An older version's new card and a change to it, still waiting: both go through. Refused, they are never stuck."""
+    tab, slug = rig.Tab(br, size, board.url, service_workers="block"), names(label)("old-style")
+    tab.go("/")
+    stored(tab, old_create(slug.replace("-", " ")), old_change("from before"))
+    tab.go("/")
+    check(label + " both go through", lambda: card(slug).get("board") == "wip" and tab.ops() == []
+          and "from before" in [e.get("body") for e in board.events(slug)], 8)
+    tab.page.wait_for_timeout(2500)
+    stored(tab, old_create("o" * 130), old_change("not lost"))
+    tab.go("/")
+    check(label + " refused together", lambda: tab.badge() == "2 to check", 8)
+    tab.page.wait_for_timeout(2500)
+    tab.press(".outboxbadge")
+    check(label + " no Send Again without its card", lambda: tab.page.locator("dialog.outbox [data-again]").count() == 1, 3)
+    tab.press("dialog.outbox li:has([name=title]) [data-drop]")
+    check(label + " the card dismissed, its text is still there", lambda: [o["state"] for o in tab.ops()] == ["refused"]
+          and tab.page.input_value("dialog.outbox [name=comment]", timeout=300) == "not lost", 4)
+    tab.press("dialog.outbox [data-drop]")
+    check(label + " and can be dismissed", lambda: tab.ops() == [], 4)
+    tab.ctx.close()
+
+
 def stuck(br, size, label):
     """An outbox an older version left behind: a waiting change to a card nobody will make."""
     tab = rig.Tab(br, size, board.url, service_workers="block")
     tab.go("/")
-    tab.page.evaluate("""() => new Promise((done, no) => { const r = indexedDB.open("konbini-outbox", 1); r.onerror = no;
-        r.onsuccess = () => { const t = r.result.transaction("ops", "readwrite"); t.oncomplete = done; t.objectStore("ops").add({
-          at: new Date().toISOString(), state: "waiting", kind: "form", slug: "tmp-old1", title: "An old idea", label: "Comment: kept words",
-          body: { comment: "kept words", client_id: "c0ffee00-0000-4000-8000-000000000045" }, mine: {} }); }; }).then(() => 1)""")
+    stored(tab, {"kind": "form", "slug": OLD, "title": "An old idea", "label": "Comment: kept words", "mine": {},
+                 "body": {"comment": "kept words", "client_id": "c0ffee00-0000-4000-8000-000000000045"}})
     tab.go("/")
     check(label + " it is to check, not waiting", lambda: tab.badge() == "1 to check", 5)
+    tab.page.wait_for_timeout(2500)
     direct(tab, size, names(label)("stuck"), label)
     tab.press(".outboxbadge")
     check(label + " with its text", lambda: tab.page.input_value("dialog.outbox [name=comment]", timeout=300) == "kept words", 3)
@@ -192,4 +234,4 @@ def conflict(br, size, label):
     tab.ctx.close()
 
 
-rig.run("new card waits tests", (dismissed, put_right, stuck, later, just_sent, conflict))
+rig.run("new card waits tests", (dismissed, put_right, stuck, old_style, later, just_sent, conflict))

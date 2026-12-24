@@ -62,6 +62,7 @@ no linter: match the surrounding code. Test against a throwaway vault, never a r
 - **The outbox** (`static/outbox.js`) keeps offline writes in IndexedDB and sends them in order with what they were based
   on, so the board's 409 rule still applies (`tests/test_outbox.py`). A change to a card made offline goes with that card or
   is refused with its text, never left waiting (`settle()`, `tests/test_newcardwaits.py`).
+  Ask `isNew()` whether a slug is such a card's stand-in, never its prefix: a real slug can begin with `tmp-`.
 - **Follow the Machiya style guide** (`.segmented`, `.pills`, `.chip`, `.tag`, the shared `.card`, Title Case) and keep
   every text at 4.5:1, because `tests/test_contrast.py` measures every page (`KONBINI_CONTRAST_PALETTES=all` for all ten palettes).
 - **Modern HTML, no front-end build step, and a board page of about 100 KB** for the sample vault, so it stays fast on phones.

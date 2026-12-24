@@ -11,6 +11,7 @@ Two faults in 0.34.4, which was never deployed: this release brings its changes 
 - **Archiving a card that somebody else has just archived** simply shows it. A won't-do reason for such a card says that it is archived already, and keeps your text to copy.
 - **Changes made offline on a card's page no longer conflict with each other,** such as a move and then Won't Do, or two edits with the page opened again in between.
 - **A change to a new card is never stuck as "Waiting".** If the board refuses a card you made offline, your changes to it stay with it in the list. Send the card again and they go with it; dismiss it and you can still read their text. A list that was stuck already comes right by itself.
+- **A card whose name begins with "Tmp"** (its address begins with `tmp-`) was taken for one not on the board yet: its menu had no Archive, Won't Do or Open Card, and a change made offline was never sent. It is a card like any other now.
 - **One change that needs a look no longer holds up the others.** Saves on other cards went to the waiting list until you had decided; they go straight to the board now.
 
 ## 0.34.4

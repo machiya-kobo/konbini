@@ -12,7 +12,7 @@
 //                  replaces it in the entries behind it. A change to such a card goes only with it: settle()
 //   state: "waiting" (to send), "conflict" (the card changed or is gone: the person decides; `note` is the board's
 //   now), "refused" (the board said no for another reason: shown, with the text typed, until it is sent
-//   again or dismissed; `note` is why)
+//   again or dismissed; `note` is why, with `final` when sending it again could only be refused again)
 // Nothing here stores a credential: each send goes with the browser's own session cookie, as any page request does.
 (function () {
   "use strict";
@@ -155,6 +155,13 @@
     if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status });
     return r.json();
   }
+  // Whether a won't-do reason is in the card's history: it was saved and only the answer was lost
+  async function hasReason(slug, text) {
+    const r = await fetch("/api/cards/" + encodeURIComponent(slug) + "/events", Object.assign({ credentials: "same-origin" }, limit()));
+    if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status });
+    const bare = (t) => String(t || "").replace(/[\p{C}\s]/gu, "");   // the board keeps one line of it, without control characters
+    return ((await r.json()).events || []).some((e) => e.outcome === "wontdo" && bare(e.reason) === bare(text));
+  }
   // -> "sent" | "offline" | "signin" | "conflict" | "refused" (op.note says why); a "sent" create carries op.slug
   async function sendOne(op) {
     const r = await request(op);                                  // a TypeError (never reached the board) propagates
@@ -186,7 +193,11 @@
       const mine = op.mine || {};
       const diff = Object.keys(mine).filter((k) => norm(k, now[k]) !== norm(k, mine[k]));
       if (!diff.length) {                                        // the board has these values already
-        const { comment, client_id } = op.body;
+        const { comment, client_id, outcome, reason: words } = op.body;
+        if (outcome === "wontdo" && (words || "").trim() && !await hasReason(op.slug, words)) {
+          op.note = { why: reason(text, r.status), final: true };  // archived by somebody else: the reason stays, to read
+          return "refused";
+        }
         if (!comment || !Object.keys(mine).length) return "sent";
         op.body = { comment, client_id };                          // but maybe not the comment that went with them
         op.mine = {};

@@ -577,7 +577,8 @@ function drawOutbox() {
   const drafts = new Map($$("li[data-id]", outDlg).map((li) => [li.dataset.id, fieldsOf(li)]));     // a redraw keeps what is being typed
   const rows = outbox.map((op) => {
     const gone = op.note && op.note.gone;
-    const lost = op.state === "refused" && op.kind !== "create" && isNew(op.slug);         // it goes with its new card, or not at all
+    // nothing to send again: it goes with its new card or not at all, or it could only be refused again
+    const lost = op.state === "refused" && ((op.note || {}).final || op.kind !== "create" && isNew(op.slug));
     const acts = lost ? '<button type="button" class="quiet" data-drop>Dismiss</button>' : op.state === "refused" ? '<button type="button" data-again>Send Again</button><button type="button" class="quiet" data-drop>Dismiss</button>'
       : gone ? '<button type="button" class="quiet" data-drop>Dismiss</button>'
       : op.state === "conflict" ? '<button type="button" data-keep>Keep Mine</button><button type="button" class="quiet" data-drop>Use the Board’s</button>' : "";

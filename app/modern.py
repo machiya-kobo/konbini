@@ -1039,7 +1039,7 @@ def detail(ctx, card, cards, events=(), claim=None, tagmsg="", pending="", readi
                '<option value="%s">' % e(v) for v in sorted({c["goal"] for c in cards if c.get("goal")}, key=str.lower)),
            table, tags_form(card, tagmsg, pending) + repos_form(card), reading,
            history(ctx, events), quote(card["slug"]), e(card["slug"])))
-    return page(ctx, card["title"], board_header(ctx, counts_of(cards), card["title"], "") + body,
+    return page(ctx, card["title"], board_header(ctx, counts_of(cards), "", "") + body,
                 KANBAN_TABS, "board")
 
 
@@ -1362,7 +1362,7 @@ def calendar(ctx, month, cards):
         '<p class="legend">%s</p>' % legend +
         ('<section class="spans"><h3 class="sechead">Projects this month</h3><div class="gantt">%s</div></section>' % spans if spans else "") + '</main>')
     return page(ctx, "Calendar",
-                board_header(ctx, counts_of(cards), start.strftime("%B %Y"), "calendar") + body, KANBAN_TABS, "calendar")
+                board_header(ctx, counts_of(cards), start.strftime("%b %Y"), "calendar") + body, KANBAN_TABS, "calendar")
 
 
 def roundup(ctx, r, cards):
@@ -1398,8 +1398,8 @@ def roundup(ctx, r, cards):
                      '<ul class="roundup">%s</ul></section>' % (key, e(name), len(rows), "".join(items)))
     if not parts:
         parts.append('<p class="none"><b>Nothing Recorded</b> No moves, Log rows or changes in this period.</p>')
-    return page(ctx, "Roundup",
-                board_header(ctx, counts_of(cards), "Roundup: " + r["label"], "roundup") +
+    return page(ctx, r["label"] + " - Roundup",
+                board_header(ctx, counts_of(cards), r["short"], "roundup") +
                 '<main class="roundup">%s%s</main>' % (navline, "\n".join(parts)), KANBAN_TABS, "roundup")
 
 

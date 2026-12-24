@@ -233,6 +233,18 @@ class Timeline:
         prev = start - datetime.timedelta(days=1)
         return kind, start, end, label, prev, end
 
+    @staticmethod
+    def short_name(kind, start, end, today=None):
+        """The period for the page's header, which is one line: "Dec 21 – 27", with the year only when it isn't this one.
+        `label` is the whole of it (the tab's title and roundup.md)."""
+        this, last = (today or datetime.date.today()).year, end - datetime.timedelta(days=1)
+        if kind == "day":
+            return start.strftime("%a, %b %-d" if start.year == this else "%b %-d, %Y")
+        if kind == "week":
+            return "%s \u2013 %s%s" % (start.strftime("%b %-d"), last.strftime("%-d" if last.month == start.month else "%b %-d"),
+                                   "" if this in (start.year, last.year) else ", %d" % last.year)
+        return str(start.year) if kind == "year" else start.strftime("%b %Y")
+
     def roundup(self, kind, anchor):
         kind, start, end, label, prev, nxt = self.period(kind, anchor)
         items = self.items(start, end)
@@ -253,7 +265,8 @@ class Timeline:
             rows = [i for i in items if i.kind == "done" and posts.get(i.slug) not in ("published", "skipped")]
             if rows:
                 sections.append(("write", "Write about it", rows))
-        return {"kind": kind, "start": start, "end": end, "label": label, "prev": prev, "next": nxt,
+        return {"kind": kind, "start": start, "end": end, "label": label,
+                "short": self.short_name(kind, start, end), "prev": prev, "next": nxt,
                 "sections": sections, "count": len(items)}
 
     def markdown(self, r):

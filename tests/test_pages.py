@@ -123,7 +123,7 @@ try:
     for path, title in (("/", "Konbini"), ("/now", "Now - Konbini"), ("/review", "Review - Konbini"),
                         ("/plan", "Plan - Konbini"), ("/streams", "Streams - Konbini"), ("/goals", "Goals - Konbini"),
                         ("/posts", "Posts - Konbini"), ("/calendar", "Calendar - Konbini"),
-                        ("/roundup", "Roundup - Konbini"), ("/settings", "Settings - Konbini"),
+                        ("/roundup?period=year&date=2020-02-02", "2020 - Roundup - Konbini"), ("/settings", "Settings - Konbini"),
                         ("/p/kura", "Kura - Konbini"), ("/p/kura/kit", "Writing Kit: Kura - Konbini"),
                         ("/search?q=kura", "kura - Search - Konbini"), ("/offline", "Offline - Konbini"),
                         ("/nope", "Not Found - Konbini")):

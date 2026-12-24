@@ -3,6 +3,13 @@
 Konbini follows [SemVer](https://semver.org). Before 1.0, a new feature, a changed default or setting, or a changed
 API field is a minor bump; a fix, wording or internal change is a patch.
 
+## 0.34.6
+
+Two small faults in changes made offline. 0.34.4 and 0.34.5 were never deployed: this release brings their changes too. Nothing to set.
+
+- **A won't-do reason written offline is no longer lost** when somebody else archives the card before it is sent. It stays in the list of waiting changes, which says that the card is archived already, and you can copy it from there. An archive without a reason has nothing left to do, as before.
+- **A new card made offline during an update keeps its changes.** The last version's worker, which can go on running for a while beside the new page, made the card but lost a next step or a comment added to it.
+
 ## 0.34.5
 
 Two faults in 0.34.4, which was never deployed: this release brings its changes too. Nothing to set.

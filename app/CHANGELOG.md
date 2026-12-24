@@ -10,6 +10,7 @@ Your text is never shortened by saving it. Nothing to set.
 - **Tapping a card's next step no longer cuts it.** A card shows the start of a long next step, and the field you edit it in started from that start: tap the line (or Edit next… in the ⋯ menu), tap away, and the rest was gone. The field holds the whole text now, and closing it unchanged saves nothing.
 - **A text over the limit is refused, not cut.** The board keeps 500 characters of a next step or summary, 300 of what a card waits on and 120 of a title, stream or goal. An edit over that was cut without a word; it's a 422 that says how long the text is and how long it may be, and the fields stop at the limit.
 - **Saving a card leaves its other long texts alone.** A summary or next step written longer in the note itself stays whole when you change something else.
+- The base image is pinned to its current digest.
 
 ## 0.34.2
 

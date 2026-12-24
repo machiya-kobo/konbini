@@ -9,7 +9,7 @@ COMBOS = [(e, s) for e in ("chromium", "webkit") for s in rig.SIZES]
 board = rig.Board(["%s %s %s" % (c, e, s) for c in ("Dismissed", "Stuck", "Mine", "Other") for e, s in COMBOS])
 check, card = rig.check, board.card
 LI = 'dialog.outbox li:has(b:text-is("%s"))'
-STUB = '.card[data-slug^="tmp~"]'
+STUB = '.card[data-slug^="tmp-~"]'
 
 
 def names(label):

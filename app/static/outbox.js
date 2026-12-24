@@ -42,10 +42,12 @@
     });
   }
   // The stand-in slug of a card made here, until the board gives it one. No title gives a slug with a "~" (new_slug), and a
-  // card called "Tmp something" is the board's like any other. Up to 0.34.4 it began "tmp-": those are told only by the new
-  // card stored beside them, and without one the change is sent: the board then says that there is no such card.
-  const standIn = () => "tmp~" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  const isNew = (slug, ops) => /^tmp~[0-9a-z]{8,13}$/.test(slug || "") || (ops || []).some((o) => o.kind === "create" && o.tmp === slug);
+  // card called "Tmp something" is the board's like any other. It still begins "tmp-", the only thing the worker of 0.34.4
+  // and before looks at: one that runs beside a newer page holds the changes to a new card until it has the real slug. Those
+  // versions' own are told only by the new card stored beside them; without one the change is sent, and the board then says
+  // that there is no such card.
+  const standIn = () => "tmp-~" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const isNew = (slug, ops) => /^tmp-~[0-9a-z]{8,13}$/.test(slug || "") || (ops || []).some((o) => o.kind === "create" && o.tmp === slug);
   const NOCARD = "Its new card isn't here any more, so this can't be sent.";
   // A change to a card made here can be sent only once that card is: it waits as long as its new card does, and is
   // refused, with its text, while that is refused or when it is gone. -> the entries this changed

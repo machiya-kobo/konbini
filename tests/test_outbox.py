@@ -244,8 +244,8 @@ try:
         page.click(".newbtn")
         page.fill(".newform input[name=title]", "Offline idea")
         page.click(".newform button[type=submit]")
-        until("the stand-in card", lambda: page.query_selector('.col-backlog .card.queued[data-slug^="tmp~"]'))
-        tmp = page.get_attribute('.card[data-slug^="tmp~"]', "data-slug")
+        until("the stand-in card", lambda: page.query_selector('.col-backlog .card.queued[data-slug^="tmp-~"]'))
+        tmp = page.get_attribute('.card[data-slug^="tmp-~"]', "data-slug")
         sheet_move(tmp, "ready")                                     # a change to a card the board doesn't have yet
         until("six waiting", lambda: badge() == "6 waiting")
         assert page.evaluate("navigator.onLine") is False and card(port, "alpha")["board"] == "ready"   # nothing sent

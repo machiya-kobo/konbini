@@ -1079,8 +1079,9 @@ def card_form_again(ctx, card, what, data, description="", areas=()):
         return tags_form(card, "", str(data.get("add") or ""), data.get("confirm") in ("1", "true", True)) if data.get("add") else ""
     if what == "/repos":
         return repos_form(card, str(data.get("add") or "")) if data.get("add") else ""
-    if data.get("outcome"):
-        return closeout_forms(card, str(data.get("reason") or "")) if card.get("board") != "archived" else ""
+    if data.get("outcome") or data.get("board") == "archived":
+        reason = str(data.get("reason") or "") if data.get("outcome") else None
+        return closeout_forms(card, reason) if card.get("board") != "archived" else ""
     now = form_values(card, description)
     if not data.get("comment") and not any(k in data for k in now):
         return ""                                                       # a move: nothing was typed

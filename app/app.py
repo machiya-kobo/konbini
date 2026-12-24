@@ -1026,6 +1026,11 @@ def make_handler(listener):
                                 if k not in now or value != now[k]:
                                     fields[k] = data[k]
                             elif value != orig:
+                                if k == "board" and value == now[k] == "archived":     # somebody else archived it meanwhile
+                                    if str(data.get("outcome") or "") != "wontdo":
+                                        continue                        # that is what was asked
+                                    raise WriteError(409, "somebody else archived this card since you opened the page",
+                                                     code="version_conflict")
                                 if now.get(k, orig) != orig:
                                     raise WriteError(409, "%s changed since you opened this page (now: %s); save again to use yours"
                                                      % (k, shorten(now[k], 80) or "empty"), code="version_conflict")

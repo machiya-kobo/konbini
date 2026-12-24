@@ -104,17 +104,10 @@ async function postForm(ev) {
       const dlg = form.closest("dialog[open]");
       if (dlg) { dlg.close(); toast("Saved on this device. It sends when you're online."); }
     }
-    for (const [k, v] of Object.entries(op.mine || {})) {         // the next change is based on this one
-      const o = form.querySelector('[name="o_' + k + '"]');
-      if (o) o.value = v;
-    }
     const note = form.querySelector("[name=comment]");
     if (note) note.value = "";
-    if (form.matches("form.moves") && op.mine) {                  // the card page's column buttons
-      form.dataset.board = op.mine.board;
-      for (const btn of $$("button[name=board]", form)) btn.disabled = btn.value === op.mine.board;
-    }
-    controls.forEach((c) => { c.disabled = form.matches("form.moves") && op.mine && c.value === op.mine.board; });
+    controls.forEach((c) => { c.disabled = false; });
+    if (op.mine) basedOn(op.mine);                                // the next change is based on this one, in every form
     return true;
   };
   try {
@@ -123,7 +116,7 @@ async function postForm(ev) {
     if (r.ok) { location.assign(r.url); return; }              // the redirect fetch followed: the page to show
     if (r.status >= 502 && r.status <= 504 && await kept()) return;
     const page = new DOMParser().parseFromString(await r.text(), "text/html");
-    if (r.status === 409) takeNow(form, page);
+    if (r.status === 409) takeNow(page);
     say(notSavedText(new Error((page.querySelector("main.msg p") || {}).textContent || "HTTP " + r.status)));
   } catch (e) {
     if (e instanceof TypeError && await kept()) return;
@@ -131,17 +124,26 @@ async function postForm(ev) {
   }
   controls.forEach((c) => { c.disabled = false; });
 }
-// Somebody else changed the card since its form was drawn. The answer has the form as the board would show it now: a field
-// you didn't touch takes the new value, one you did keeps yours, and each is compared with the new one from here on, so
-// saving again (the reason names what changed) takes yours and undoes nothing else.
-function takeNow(form, page) {
-  const fresh = page.querySelector("main.msg form.editform");
-  if (!fresh || !form.matches(".editform")) return;
-  for (const o of $$('input[name^="o_"]', form)) {
-    const now = fresh.querySelector('[name="' + o.name + '"]'), field = form.elements[o.name.slice(2)];
-    if (!now) continue;
-    if (field && lines(field.value) === lines(o.value)) field.value = now.value;
-    o.value = now.value;
+// Somebody else changed the card since this page was drawn. The answer has the form as the board would show it now, with
+// what the card has (o_<name>): the page's forms are based on that from here on, so saving again (the reason names what
+// changed) takes yours and undoes nothing else.
+function takeNow(page) {
+  basedOn(Object.fromEntries($$('main.msg input[name^="o_"]', page).map((o) => [o.name.slice(2), o.value])));
+}
+// What the card has now, or will have once a waiting change is sent, in every form on its page that carries an original
+// (its fields, Archive, Won't Do) and in the column buttons: a field you didn't touch takes the new value, one you did
+// keeps yours.
+function basedOn(now) {
+  for (const o of $$('main.cardpage input[name^="o_"]')) {
+    const name = o.name.slice(2), field = o.form.elements[name];
+    if (!(name in now)) continue;
+    if (field && field.type !== "hidden" && lines(field.value) === lines(o.value)) field.value = now[name];
+    o.value = now[name];
+  }
+  const moves = $("main.cardpage form.moves");
+  if (moves && "board" in now) {
+    moves.dataset.board = now.board;
+    for (const btn of $$("button[name=board]", moves)) btn.disabled = btn.value === now.board;
   }
 }
 const lines = (text) => String(text ?? "").replace(/\r\n?/g, "\n");
@@ -529,6 +531,7 @@ async function showOutbox() {
   const m = /^\/p\/([^/]+)$/.exec(location.pathname), h = $("main.detail h1.ntitle");
   if (m && h) {
     const mine = outbox.filter((o) => o.slug === decodeURIComponent(m[1]));
+    for (const op of mine) if (op.state === "waiting" && op.mine) basedOn(op.mine);     // also on a page opened since
     let p = $(".waitmsg");
     if (!mine.length) p?.remove();
     else {

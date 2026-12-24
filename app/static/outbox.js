@@ -9,7 +9,7 @@
 //   kind "order":  POST /api/order {board, slugs, from} (a drag); the board skips a card that moved meanwhile
 //   kind "create": POST /api/cards {title, area, board, summary, …}, or with `path` "/share" the Capture form as it was
 //                  filled in; `tmp` is the card's stand-in slug until the board answers with the real one, which then
-//                  replaces it in the entries behind it
+//                  replaces it in the entries behind it. A change to such a card goes only with it: settle()
 //   state: "waiting" (to send), "conflict" (the card changed or is gone: the person decides; `note` is the board's
 //   now), "refused" (the board said no for another reason: shown, with the text typed, until it is sent
 //   again or dismissed; `note` is why)
@@ -41,7 +41,39 @@
       t.onerror = t.onabort = () => reject(t.error);
     });
   }
-  const all = () => tx("readonly", (s) => s.getAll()).then((ops) => (ops || []).sort((a, b) => a.id - b.id));
+  // A change to a card made here can be sent only once that card is: it waits as long as its new card does, and is
+  // refused, with its text, while that is refused or when it is gone. -> the entries this changed
+  const orphan = (op) => op.kind !== "create" && /^tmp-/.test(op.slug || "");
+  function settle(ops) {
+    return ops.filter((op) => {
+      if (!orphan(op)) return false;
+      const made = ops.find((o) => o.kind === "create" && o.tmp === op.slug);
+      const why = made && made.state === "waiting" ? "" : made ? "Its new card wasn't saved. Send that again, and this goes with it."
+        : "Its new card isn't here any more, so this can't be sent.";
+      if (why ? op.state === "refused" && op.note && op.note.why === why : op.state === "waiting") return false;
+      op.state = why ? "refused" : "waiting";
+      if (why) op.note = { why }; else delete op.note;
+      return true;
+    });
+  }
+  // Every reader sees them settled, also what an older version left waiting for a card that will never be
+  async function all() {
+    let ops = await tx("readonly", (s) => s.getAll());
+    if (settle(ops).length) {
+      ops = await tx("readwrite", (s) => {
+        const req = s.getAll();
+        req.onsuccess = () => { for (const op of settle(req.result)) s.put(op); };
+        return req;
+      });
+    }
+    return ops.sort((a, b) => a.id - b.id);
+  }
+  // Whether a change to this card has to wait its turn: something is about to be sent, or this card has one to decide.
+  // Not for what can't be sent as it is: a refused one, or another card's conflict and what waits behind it.
+  async function busy(slug) {
+    const ops = await all(), held = new Set(ops.filter((o) => o.state === "conflict").map((o) => o.slug));
+    return ops.some((o) => o.slug === slug ? o.state !== "refused" : o.state === "waiting" && !held.has(o.slug));
+  }
   const put = (op) => tx("readwrite", (s) => s.put(op));
   const remove = (id) => tx("readwrite", (s) => s.delete(id));
   // A note or a new card carries its own id, so a retry after a lost answer isn't saved twice (the board keeps the id
@@ -62,7 +94,24 @@
   // Other tabs (and the pages, after the worker's sync) redraw their badge
   let channel = null;
   try { channel = new BroadcastChannel(DB); } catch (e) { /* old browser */ }
-  function changed() { try { channel && channel.postMessage("changed"); } catch (e) { /* closed */ } }
+  // made: {stand-in slug: the board's} of the new cards just sent
+  function changed(made) { try { channel && channel.postMessage({ made: made || {} }); } catch (e) { /* closed */ } }
+  // A new card is on the board: its entry goes, and the changes behind it get its real slug, in one step
+  function sent(op) {
+    return tx("readwrite", (s) => {
+      s.delete(op.id);
+      if (op.kind !== "create" || !op.created) return;
+      const req = s.getAll();
+      req.onsuccess = () => { for (const o of req.result) if (adopt(o, op)) s.put(o); };
+    });
+  }
+  function adopt(o, op) {
+    if (!orphan(o) || o.slug !== op.tmp) return false;
+    o.slug = op.created;
+    o.state = "waiting";
+    delete o.note;
+    return true;
+  }
 
   // -- one entry to the board ------------------------------------------------------------------------------------
   function norm(field, value) {
@@ -145,16 +194,15 @@
   }
 
   // -- the whole queue, in order ---------------------------------------------------------------------------------
-  // -> {sent, conflicts, refused, waiting, offline, signin}. An entry waits behind an earlier one for the same card
+  // -> {sent, conflicts, refused, waiting, offline, signin, made}. An entry waits behind an earlier one for the same card
   // that needs a look (or a card not created yet), so a card's changes are never applied out of order.
   async function flushLocked() {
-    const out = { sent: 0, conflicts: 0, refused: 0, waiting: 0, offline: false, signin: false };
-    const held = new Set();
-    for (const op of await all()) {
+    const out = { sent: 0, conflicts: 0, refused: 0, waiting: 0, offline: false, signin: false, made: {} };
+    const held = new Set(), ops = await all();
+    for (const op of ops) {
       if (op.state === "conflict") { held.add(op.slug); out.conflicts++; continue; }
       if (op.state === "refused") { out.refused++; continue; }
-      if (out.offline || out.signin || held.has(op.slug) || /^tmp-/.test(op.slug || "") && op.kind !== "create") {
-        if (/^tmp-/.test(op.slug || "")) held.add(op.slug);
+      if (out.offline || out.signin || held.has(op.slug) || orphan(op)) {
         out.waiting++;
         continue;
       }
@@ -162,29 +210,21 @@
       try { result = await sendOne(op); } catch (e) { result = "offline"; }
       if (result === "offline" || result === "signin") { out[result] = true; out.waiting++; continue; }
       if (result === "sent") {
-        await remove(op.id);
+        await sent(op);
         out.sent++;
-        if (op.kind === "create" && op.created) {                // the stand-in slug becomes the board's
-          for (const later of await all()) {
-            if (later.slug === op.tmp) { later.slug = op.created; await put(later); }
-          }
+        if (op.kind === "create" && op.created) {                // the stand-in slug becomes the board's, here too
+          out.made[op.tmp] = op.created;
+          for (const later of ops) adopt(later, op);
         }
         continue;
       }
       op.state = result;
       await put(op);
       if (result === "conflict") { held.add(op.slug); out.conflicts++; } else out.refused++;
-      if (result === "refused" && op.kind === "create") {           // its card was never made: nor are its changes
-        for (const later of await all()) {
-          if (later.id !== op.id && later.slug === op.tmp && later.state === "waiting") {
-            later.state = "refused";
-            later.note = { why: "Its new card wasn't saved." };
-            await put(later);
-          }
-        }
-      }
+      if (op.kind === "create") settle(ops);                       // its card was never made: nor are its changes
     }
-    changed();
+    await all();                                                   // kept as settled
+    changed(out.made);
     return out;
   }
   function flush() {
@@ -233,5 +273,5 @@
     } catch (e) { /* no worker, or no Background Sync */ }
   }
 
-  self.KonbiniOutbox = { FIELDS, SYNC, all, add, put, drop, keep, again, flush, sync, norm, channel };
+  self.KonbiniOutbox = { FIELDS, SYNC, all, busy, orphan, add, put, drop, keep, again, flush, sync, norm, channel };
 })();

@@ -166,7 +166,8 @@ try:
     BASE = "http://127.0.0.1:%d" % port
     with sync_playwright() as p:
         try:
-            br = p.chromium.launch()
+            br = getattr(p, os.environ.get("KONBINI_TEST_BROWSER", "chromium")).launch()
+            COPY = br.browser_type.name != "webkit"                 # Playwright's WebKit opens no page while it is offline
         except Exception as exc:                                     # Playwright without its Chromium
             print("outbox browser tests: skipped (%s)" % str(exc).splitlines()[0][:120])
             raise SystemExit(0)
@@ -250,8 +251,9 @@ try:
         assert page.evaluate("navigator.onLine") is False and card(port, "alpha")["board"] == "ready"   # nothing sent
 
         # the app is closed and opened again, still offline: the board's offline copy, with the waiting changes on it
-        page.reload()
-        assert page.is_visible(".banner.offline"), "the offline copy says so"
+        if COPY:
+            page.reload()
+            assert page.is_visible(".banner.offline"), "the offline copy says so"
         until("re-applied", lambda: col_of("alpha") == "wip" and badge() == "6 waiting")
         assert page.inner_text('.card[data-slug="bravo"] .next') == "next: my step"
         assert col_of(tmp) == "ready" and page.is_visible('.card[data-slug="%s"] .chip.waiting' % tmp)
@@ -332,10 +334,13 @@ try:
         page.fill("details.wontdo input[name=reason]", "not now")
         page.click("details.wontdo button[type=submit]")
         until("won't do waiting", lambda: badge() == "1 waiting" and "Won" in page.inner_text(".waitmsg"))
-        page.goto(BASE + "/")                                        # the board's offline copy, with the waiting change marked
-        page.click('.card[data-slug="bravo"] .more')
-        page.click('dialog.sheet [data-act=archive]')
-        until("bravo off the board", lambda: not page.query_selector('.card[data-slug="bravo"]') and badge() == "2 waiting")
+        if COPY:
+            page.goto(BASE + "/")                                    # the board's offline copy, with the waiting change marked
+            page.click('.card[data-slug="bravo"] .more')
+            page.click('dialog.sheet [data-act=archive]')
+            until("bravo off the board", lambda: not page.query_selector('.card[data-slug="bravo"]') and badge() == "2 waiting")
+        else:
+            agent_patch(port, "bravo", {"board": "archived"})
         ctx.set_offline(False)
         page.evaluate("window.dispatchEvent(new Event('online'))")
         until("both closed", lambda: card(port, "bravo")["board"] == "archived" and card(port, "delta")["board"] == "archived")

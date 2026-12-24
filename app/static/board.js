@@ -111,7 +111,7 @@ async function postForm(ev) {
     return true;
   };
   try {
-    if (op && OB && (navigator.onLine === false || await busy()) && await kept()) return;
+    if (op && OB && (navigator.onLine === false || await busy(op.slug)) && await kept()) return;
     const r = await fetch(action, { method: "POST", body: new URLSearchParams(data), credentials: "same-origin" });
     if (r.ok) { location.assign(r.url); return; }              // the redirect fetch followed: the page to show
     if (r.status >= 502 && r.status <= 504 && await kept()) return;
@@ -335,7 +335,7 @@ function openSheet(card) {
                                   () => send("PATCH", "/api/cards/" + encodeURIComponent(d.slug), { board: to }));
         sheet.close();
         moveCard(card, to, how === "queued");
-        if (how === "queued") markCard(card, "waiting"); else await refreshRev();
+        if (how === "queued") markCard(card); else await refreshRev();
       } catch (e) { notSaved(e); }
     };
   }
@@ -346,7 +346,7 @@ function openSheet(card) {
         const how = await attempt(cardOp(d, { priority: v }),
                                   () => send("PATCH", "/api/cards/" + encodeURIComponent(d.slug), { priority: v ? Number(v) : null }));
         sheet.close();
-        if (how === "queued") { setPriority(card, v); markCard(card, "waiting"); } else location.reload();
+        if (how === "queued") { setPriority(card, v); markCard(card); } else location.reload();
       } catch (e) { notSaved(e); }
     };
   }
@@ -355,7 +355,7 @@ function openSheet(card) {
     const how = await attempt(cardOp(d, {}, v),
                               () => send("POST", "/api/cards/" + encodeURIComponent(d.slug) + "/events", { type: "comment", body: v }));
     sheet.close();
-    if (how === "queued") markCard(card, "waiting"); else toast("Note added");
+    if (how === "queued") markCard(card); else toast("Note added");
   });
   const archive = async (extra) => {
     const how = await attempt(cardOp(d, { board: "archived" }, "", extra),
@@ -374,7 +374,7 @@ function openSheet(card) {
     ask(d.title, "Next step", d.next || "", "Save", async (v) => {
       const how = await attempt(cardOp(d, { next: v }), () => send("PATCH", "/api/cards/" + encodeURIComponent(d.slug), { next: v }));
       sheet.close();
-      if (how === "queued") { setNext(card, v); markCard(card, "waiting"); } else location.reload();
+      if (how === "queued") { setNext(card, v); markCard(card); } else location.reload();
     });
   };
   sheetOpen = true;
@@ -420,21 +420,25 @@ function cardOp(d, fields, comment, extra) {
   if (extra) Object.assign(body, extra);                       // how a card was closed (outcome, reason)
   return { kind: "form", slug: d.slug, title: d.title || d.slug, label: labelOf(mine, comment, extra), body, mine };
 }
-async function busy() {
-  try { return !!OB && (await OB.all()).some((o) => o.state !== "refused"); } catch (e) { return false; }
+async function busy(slug) {
+  try { return !!OB && await OB.busy(slug); } catch (e) { return false; }
 }
 async function queue(op, quiet) {
   if (!OB) return false;
-  try { await OB.add(op); } catch (e) { return false; }      // private mode without IndexedDB: not saved, as before
+  try { op = await OB.add(op); } catch (e) { return false; }      // private mode without IndexedDB: not saved, as before
   OB.sync();
   await showOutbox();
-  if (!quiet) toast("Saved on this device. It sends when you're online.", 3000);
+  if (!quiet) {
+    const late = OB.orphan(op) && (outbox.find((o) => o.id === op.id) || {}).state === "refused";
+    toast(late ? "Kept with its new card, which isn't saved yet." : "Saved on this device. It sends when you're online.", 3000);
+  }
   return true;
 }
-// Today's request, or the outbox when offline (or when changes already wait, so they keep their order).
+// Today's request, or the outbox when offline (or when changes already wait, so they keep their order), and always for a
+// card the board doesn't have yet: the change goes with it.
 // -> "sent" | "queued"; a refusal from the board is thrown as before.
 async function attempt(op, online) {
-  if (OB && (navigator.onLine === false || await busy())) {
+  if (OB && (navigator.onLine === false || OB.orphan(op) || await busy(op.slug))) {
     if (await queue(op)) return "queued";
     throw new TypeError("offline");
   }
@@ -467,12 +471,16 @@ function metaOf(el) {
   }
   return meta;
 }
-function markCard(el, state) {
+function markCard(el, state = (outbox.filter((o) => o.slug === el.dataset.slug).pop() || {}).state || "waiting") {
   el.classList.add("queued");
   let chip = el.querySelector(".chip.waiting");
   if (!chip) { chip = document.createElement("span"); chip.className = "chip waiting"; metaOf(el).prepend(chip); }
   chip.classList.toggle("attention", state !== "waiting");
   chip.textContent = state === "conflict" ? "check" : state === "refused" ? "not saved" : "waiting";
+}
+// New cards that were just sent: their stand-ins on this page are the board's cards from here on
+function named(made) {
+  for (const el of $$('.card[data-slug^="tmp-"]')) if ((made || {})[el.dataset.slug]) el.dataset.slug = made[el.dataset.slug];
 }
 // A new card made offline: a stand-in at the top of its lane's Backlog until the board has it
 function stubCard(op) {
@@ -567,13 +575,14 @@ function drawOutbox() {
   const drafts = new Map($$("li[data-id]", outDlg).map((li) => [li.dataset.id, fieldsOf(li)]));     // a redraw keeps what is being typed
   const rows = outbox.map((op) => {
     const gone = op.note && op.note.gone;
-    const acts = op.state === "refused" ? '<button type="button" data-again>Send Again</button><button type="button" class="quiet" data-drop>Dismiss</button>'
+    const lost = op.state === "refused" && OB.orphan(op);         // it goes with its new card, or not at all
+    const acts = lost ? '<button type="button" class="quiet" data-drop>Dismiss</button>' : op.state === "refused" ? '<button type="button" data-again>Send Again</button><button type="button" class="quiet" data-drop>Dismiss</button>'
       : gone ? '<button type="button" class="quiet" data-drop>Dismiss</button>'
       : op.state === "conflict" ? '<button type="button" data-keep>Keep Mine</button><button type="button" class="quiet" data-drop>Use the Board’s</button>' : "";
     return '<li data-id="' + op.id + '" class="' + op.state + '"><b>' + esc(op.title) + "</b> " + esc(aboutOf(op))
       + '<span class="why">' + esc(op.state === "waiting" ? "Waiting" : nowText(op)) + "</span>"
       + Object.entries(typedIn(op)).map(([k, v]) => '<label class="typed">' + esc(k === "dependsOn" ? "depends on" : k.replace("_", " "))
-        + ' <textarea rows="2" name="' + k + '"' + (gone ? " readonly" : "") + ">\n" + esc((drafts.get(String(op.id)) || {})[k] ?? v) + "</textarea></label>").join("")
+        + ' <textarea rows="2" name="' + k + '"' + (gone || lost ? " readonly" : "") + ">\n" + esc((drafts.get(String(op.id)) || {})[k] ?? v) + "</textarea></label>").join("")
       + (acts ? '<span class="row">' + acts + "</span>" : "") + "</li>";
   }).join("");
   outDlg.innerHTML = '<div class="grip"></div><button class="close" type="button" aria-label="Close">&times;</button><h4>Waiting to Send</h4>'
@@ -593,7 +602,12 @@ function drawOutbox() {
     };
     if (keep) keep.onclick = resend(OB.keep);
     if (again) again.onclick = resend(OB.again);
-    if (drop) drop.onclick = async () => { await OB.drop(id); await showOutbox(); };
+    if (drop) drop.onclick = async () => {
+      const op = outbox.find((o) => o.id === id) || {};
+      await OB.drop(id);
+      if (op.kind === "create") { $$(".card").filter((c) => c.dataset.slug === op.tmp).forEach((c) => c.remove()); recount(); }
+      await showOutbox();
+    };
   }
   const go = $("[data-send]", outDlg);
   if (go) go.onclick = () => flushNow();
@@ -621,6 +635,7 @@ async function flushNow() {
   flushing = false;
   if (!r) return;
   signinNeeded = r.signin;
+  named(r.made);
   await showOutbox();
   const fresh = before - r.sent - r.waiting;                   // changes that now need a look
   const say = [];
@@ -642,7 +657,7 @@ if (OB) {
   addEventListener("online", flushNow);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) flushNow(); });
   setInterval(() => { if (outbox.some((o) => o.state === "waiting")) flushNow(); }, 30000);
-  if (OB.channel) OB.channel.addEventListener("message", () => { if (!flushing) showOutbox(); });
+  if (OB.channel) OB.channel.addEventListener("message", (m) => { named(m.data.made); if (!flushing) showOutbox(); });
 }
 async function fileOf(url, name) {
   const r = await fetch(url);
@@ -732,7 +747,7 @@ document.addEventListener("click", (ev) => {
         el.textContent = "next: " + v;
         card.dataset.next = v;
         close();
-        if (how === "queued") markCard(card, "waiting"); else await refreshRev();
+        if (how === "queued") markCard(card); else await refreshRev();
       } catch (e) {                    // not saved: the field stays open with what was typed, and why
         busy = input.readOnly = false;
         refused = v;
@@ -894,7 +909,7 @@ if (board) {
         const how = await attempt(cardOp(card.dataset, { board: to }),
                                   () => send("PATCH", "/api/cards/" + encodeURIComponent(card.dataset.slug), { board: to }));
         moveCard(card, to, how === "queued");
-        if (how === "queued") markCard(card, "waiting"); else await refreshRev();
+        if (how === "queued") markCard(card); else await refreshRev();
       } catch (e) { notSaved(e); }
     }
   });
@@ -1011,7 +1026,7 @@ if (board) {
               const select = item.querySelector("select[name=board]");
               if (select) select.value = to.dataset.board;
               recount();
-              if (how === "queued") markCard(item, "waiting"); else await refreshRev();
+              if (how === "queued") markCard(item); else await refreshRev();
             } catch (e) {
               notSaved(e);
               if (!(e instanceof TypeError)) { location.reload(); return; }

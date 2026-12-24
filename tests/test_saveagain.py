@@ -40,7 +40,7 @@ def archive(br, size, label):
           and tab.page.locator(".moves [value=ready]").is_enabled(), 3)
     tab.press(ARCHIVE)
     check(label + " the second press works", lambda: column(slug) == "archived", 5)
-    check(label + " no script errors", lambda: not tab.errors, 1)
+    check(label + " no script errors: " + "; ".join(tab.errors), lambda: not tab.errors, 1)
     tab.ctx.close()
 
 

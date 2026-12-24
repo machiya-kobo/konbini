@@ -89,7 +89,7 @@ try:
         raise SystemExit(0)
     with sync_playwright() as p:
         try:
-            br = p.chromium.launch()
+            br = getattr(p, os.environ.get("KONBINI_TEST_BROWSER", "chromium")).launch()
         except Exception as exc:
             print("kept text tests: skipped (%s)" % str(exc).splitlines()[0][:120])
             raise SystemExit(0)

@@ -16,7 +16,9 @@ KANBAN_REPO="$PWD/demo-vault" KANBAN_REPO_SUBDIR=personal KANBAN_DB="$PWD/demo-d
 KONBINI_TEST_PYTHON=.venv/bin/python tests/run.sh                          # every tests/test_*.py, each on its own throwaway vault
 ```
 
-`tests/test_outbox.py` and `tests/test_contrast.py` need Playwright with Chromium and skip without it; `tools/quickstart-test`
+`tests/test_outbox.py` and `tests/test_contrast.py` need Playwright with Chromium and skip without it. `tests/rig.py` runs a
+test in Chromium and WebKit (`KONBINI_TEST_BROWSERS`); `KONBINI_TEST_BROWSER=webkit` does the same for `test_outbox.py` and
+`test_keeptext.py`. `tools/quickstart-test`
 runs the marked blocks in `README.md` and `docs/install.md`, and `tools/screenshots` remakes the README's pictures. There is
 no linter: match the surrounding code. Test against a throwaway vault, never a real one, because the board commits to it.
 
@@ -58,7 +60,8 @@ no linter: match the surrounding code. Test against a throwaway vault, never a r
 - **Parse each note once per change** (`Store.load`, `Timeline.read_changed`): no loop over `store.cards()` or
   `store.events()` inside a loop over cards and no `git log` per note, because big vaults get slow (`tests/test_perf.py`).
 - **The outbox** (`static/outbox.js`) keeps offline writes in IndexedDB and sends them in order with what they were based
-  on, so the board's 409 rule still applies (`tests/test_outbox.py`).
+  on, so the board's 409 rule still applies (`tests/test_outbox.py`). A change to a card made offline goes with that card or
+  is refused with its text, never left waiting (`settle()`, `tests/test_newcardwaits.py`).
 - **Follow the Machiya style guide** (`.segmented`, `.pills`, `.chip`, `.tag`, the shared `.card`, Title Case) and keep
   every text at 4.5:1, because `tests/test_contrast.py` measures every page (`KONBINI_CONTRAST_PALETTES=all` for all ten palettes).
 - **Modern HTML, no front-end build step, and a board page of about 100 KB** for the sample vault, so it stays fast on phones.

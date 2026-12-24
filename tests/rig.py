@@ -87,7 +87,8 @@ class Tab:
         self.page.set_default_timeout(8000)
         self.phone, self.base = size == "phone", base
         self.errors = []
-        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+        # (WebKit reports machiya.js measuring the page as a "ResizeObserver loop": a notice, nothing fails)
+        self.page.on("pageerror", lambda e: "ResizeObserver loop" in str(e) or self.errors.append(str(e)))
         # no live updates: what the page shows stays as old as the test wants it
         self.page.add_init_script("window.EventSource = undefined")
 

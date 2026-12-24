@@ -1,6 +1,6 @@
 """On a phone a horizontal swipe over the lanes switches the column (Ready -> WIP), but a swipe that starts on a control, such
-as the row of column tabs or the Area pills, only scrolls that control: it must not also pick a column. Needs Playwright for
-Python with its Chromium; it says so and skips otherwise."""
+as the row of column tabs or the Area pills, only scrolls that control: it must not also pick a column. And a remembered column that is empty under a filter isn't what
+opens: the first one with cards is (0.34.4). Needs Playwright for Python with its Chromium; it says so and skips otherwise."""
 import os, shutil, socket, subprocess, sys, tempfile, time, urllib.request
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -57,6 +57,25 @@ try:
         # over the lanes it still works: left is the next column, right the previous
         assert page.evaluate(SWIPE, ["section.lane .lanename", -200]) == "wip"
         assert page.evaluate(SWIPE, ["section.lane .lanename", 200]) == "ready"
+        # the column remembered from last time is empty under this filter: the first one with cards opens, and that is not
+        # remembered as a choice (the sample's Home area has one card, in Backlog; Tools has none in Ready or Done)
+        shown = lambda: page.evaluate("[document.body.dataset.col, (document.querySelector('.coltabs [aria-selected=true]') || {dataset: {}}).dataset.col,"
+                                      " localStorage.getItem('konbini.col'), [...document.querySelectorAll('.card')].filter(c => c.offsetParent).length]")
+        page.goto(BASE + "/")
+        page.click(".coltabs [data-col=done]")
+        want = {"/": ["done", "done", '"done"'], "/?area=home": ["backlog", "backlog", '"done"'], "/?area=tools": ["backlog", "backlog", '"done"'],
+                "/?area=crafts": ["done", "done", '"done"'], "/?area=home&col=wip": ["wip", "wip", '"done"']}      # a link that names one gets it
+        for path, col in want.items():
+            page.goto(BASE + path)
+            got = shown()
+            assert got[:3] == col and (got[3] > 0) == ("col=" not in path), (path, got)
+        # a column somebody picks opens, empty or not, and a swipe goes on from the one that is open
+        page.goto(BASE + "/?area=home")
+        page.click(".coltabs [data-col=blocked]")
+        assert shown() == ["blocked", "blocked", '"blocked"', 0], shown()
+        page.goto(BASE + "/?area=home")
+        assert shown()[:3] == ["backlog", "backlog", '"blocked"'], shown()
+        assert page.evaluate(SWIPE, ["section.lane .lanename", -200]) == "ready"
         br.close()
     print("swipe tests: all passed")
 finally:

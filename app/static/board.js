@@ -799,7 +799,12 @@ if (board) {
   if (coltabs) {
     const phone = matchMedia("(max-width: 760px)");
     const buttons = $$("button", coltabs);
-    let current = new URLSearchParams(location.search).get("col") || stored("konbini.col", "ready");
+    const named = new URLSearchParams(location.search).get("col");
+    let current = named || stored("konbini.col", "ready");
+    // The column remembered from last time can be empty under this filter: the first one that has cards opens instead. It
+    // isn't stored, since nobody picked it, and a column that a link names or a tap picks opens, empty or not.
+    const has = (b) => Number(($(".count", b) || {}).textContent) > 0;
+    if (!named && !buttons.some((b) => b.dataset.col === current && has(b))) current = (buttons.find(has) || { dataset: { col: current } }).dataset.col;
     const select = (col, save) => {
       if (!phone.matches) {
         delete document.body.dataset.col;

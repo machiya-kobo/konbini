@@ -17,6 +17,8 @@ What you type is kept whole, or you're told why not. Nothing to set.
 - **Filtering on a phone no longer opens an empty column** when another has cards. The first one with cards opens. The column you last picked is still remembered.
 - **The header stays on one line** in a window 1100 to 1500 pixels wide. A Roundup is named "Dec 21 – 27" there (the browser tab has the whole period), a card's page no longer repeats the title, and a long name ends in "…".
 - **Due looks like the other fields.** It was a white box in light mode.
+- **Escape in the Rooms menu keeps your place on the keyboard.** It goes back to the button that opened the menu. Before, the next Tab started at the top of the page.
+- vaultkit 0.44.3 → 0.44.4.
 
 ## 0.34.3
 

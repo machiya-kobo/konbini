@@ -253,7 +253,7 @@ try:
                                         "params": {"title": "title", "text": "text", "url": "url"}}, manifest
     st, _, body = call(port, "GET", "/share?title=A+lantern&url=https%3A%2F%2Fexample.com%2Fl&text=look")
     assert st == 200 and 'name="title" value="A lantern"' in body and 'value="https://example.com/l"' in body \
-        and 'name="text" value="look"' in body and 'method="post" action="/share"' in body, body[-1500:]
+        and re.search(r'<textarea name="text"[^>]*>\n?look</textarea>', body) and 'method="post" action="/share"' in body, body[-1500:]
     assert len(json.loads(call(port, "GET", "/api/cards")[2])["cards"]) == 1          # a GET makes no card
     form = {"Origin": "http://127.0.0.1:%d" % port, "Content-Type": "application/x-www-form-urlencoded"}
     st, h, _ = call(port, "POST", "/share", form, b"title=A+lantern&url=https%3A%2F%2Fexample.com%2Fl&area=projects")

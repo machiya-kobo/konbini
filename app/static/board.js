@@ -82,7 +82,8 @@ document.addEventListener("change", (ev) => {
 // leaves the page as it is with a line saying nothing was saved, instead of the browser's error page. The board's
 // answer is followed as before: its redirect (back to the page, or to the new card), or its "Not Saved" reason
 // shown under the form. Sign-in and sign-out stay ordinary posts (machiya.js handles sign-out).
-document.addEventListener("submit", async (ev) => {
+document.addEventListener("submit", postForm);
+async function postForm(ev) {
   const form = ev.target;
   if (ev.defaultPrevented || !(form instanceof HTMLFormElement) || form.method.toLowerCase() !== "post") return;
   const action = new URL(form.action, location.href);
@@ -92,22 +93,17 @@ document.addEventListener("submit", async (ev) => {
   if (ev.submitter && ev.submitter.name) data.append(ev.submitter.name, ev.submitter.value);
   const controls = $$("button, select, input", form).filter((c) => !c.disabled);
   controls.forEach((c) => { c.disabled = true; });
-  const say = (text) => {
-    let msg = form.nextElementSibling;
-    if (!msg || !msg.classList.contains("formmsg")) {
-      msg = document.createElement("p");
-      msg.className = "formmsg";
-      msg.setAttribute("role", "alert");
-      form.after(msg);
-    }
-    msg.textContent = text;
-  };
+  const say = (text) => reasonAfter(form, text);
   // a move, a card's fields and note, a new card: kept in the outbox when the board can't be reached
   const op = formOp(form, action, data);
   const kept = async () => {
     if (!op || !(await queue(op, true))) return false;
     say("Saved on this device. It sends when you're online.");
-    if (op.kind === "create") form.reset();
+    if (op.kind === "create") {
+      form.reset();
+      const dlg = form.closest("dialog[open]");
+      if (dlg) { dlg.close(); toast("Saved on this device. It sends when you're online."); }
+    }
     for (const [k, v] of Object.entries(op.mine || {})) {         // the next change is based on this one
       const o = form.querySelector('[name="o_' + k + '"]');
       if (o) o.value = v;
@@ -127,13 +123,33 @@ document.addEventListener("submit", async (ev) => {
     if (r.ok) { location.assign(r.url); return; }              // the redirect fetch followed: the page to show
     if (r.status >= 502 && r.status <= 504 && await kept()) return;
     const page = new DOMParser().parseFromString(await r.text(), "text/html");
+    if (r.status === 409) takeNow(form, page);
     say(notSavedText(new Error((page.querySelector("main.msg p") || {}).textContent || "HTTP " + r.status)));
   } catch (e) {
     if (e instanceof TypeError && await kept()) return;
     say(notSavedText(e));
   }
   controls.forEach((c) => { c.disabled = false; });
-});
+}
+// Somebody else changed the card since its form was drawn. The answer has the form as the board would show it now: a field
+// you didn't touch takes the new value, one you did keeps yours, and each is compared with the new one from here on, so
+// saving again (the reason names what changed) takes yours and undoes nothing else.
+function takeNow(form, page) {
+  const fresh = page.querySelector("main.msg form.editform");
+  if (!fresh || !form.matches(".editform")) return;
+  for (const o of $$('input[name^="o_"]', form)) {
+    const now = fresh.querySelector('[name="' + o.name + '"]'), field = form.elements[o.name.slice(2)];
+    if (!now) continue;
+    if (field && lines(field.value) === lines(o.value)) field.value = now.value;
+    o.value = now.value;
+  }
+}
+const lines = (text) => String(text ?? "").replace(/\r\n?/g, "\n");
+// Whether a form on this page holds text that isn't saved: the page doesn't reload itself then
+function unsaved() {
+  return $$("main form").some((f) => [...f.elements].some((c) => c.matches("input[type=text], textarea")
+    && lines(c.value) !== lines((f.elements["o_" + c.name] || {}).value ?? c.defaultValue)));
+}
 // The outbox entry for a form, or null for one that isn't kept offline (tags, settings, sign-in)
 function formOp(form, action, data) {
   if (!OB) return null;
@@ -155,15 +171,17 @@ function formOp(form, action, data) {
              label: labelOf(mine, comment, body.outcome ? { outcome: body.outcome, reason: (body.reason || "").trim() } : null), body, mine };
   }
   if (path === "/new" || path === "/share") {
-    const url = get("url"), text = get("text");
-    const title = (get("title") || url || text.slice(0, 80)).slice(0, 120);
+    const title = get("title") || get("url") || get("text");
     if (!title) return null;
     const tmp = "tmp-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    // a share is sent as it is: the board makes the card's title, summary and description from it (writer.shared_card)
+    if (path === "/share") {
+      return { kind: "create", path, slug: tmp, tmp, title: title.length > 120 ? title.slice(0, 119) + "…" : title, label: "New card",
+               body: { title: get("title"), text: get("text"), url: get("url"), area: get("area") || "projects" } };
+    }
     return { kind: "create", slug: tmp, tmp, title, label: "New card",
-             body: { title, area: get("area") || "projects", board: "backlog",
-                     summary: path === "/share" ? [text, url].filter(Boolean).join(" ").slice(0, 300) : get("summary"),
-                     description: path === "/share" ? [text, url].filter(Boolean).join("\n\n") : get("description"),
-                     stream: path === "/share" ? "" : get("stream"), priority: path === "/share" ? "" : get("priority"),
+             body: { title, area: get("area") || "projects", board: "backlog", summary: get("summary"), description: get("description"),
+                     stream: get("stream"), priority: get("priority"),
                      confirm_new_tags: ["1", "true"].includes(get("confirm_new_tags")) } };
   }
   return null;
@@ -249,12 +267,45 @@ function moveCard(card, to, quiet) {
   if (select) select.value = to;
   recount();
 }
+// A line of text, asked for in the sheet. save(text) sends it: the sheet closes itself when that works, and when it doesn't
+// the text stays in the field with the reason under it.
+function ask(title, label, value, button, save) {
+  sheet.innerHTML = '<div class="grip"></div><button class="close" type="button" aria-label="Close">&times;</button>'
+    + "<h4>" + esc(title) + '</h4><form class="askform"><label>' + esc(label) + ' <input type="text" name="text" autocomplete="off"></label>'
+    + '<div class="row"><button type="button" class="quiet" data-cancel>Cancel</button><button type="submit">' + esc(button) + "</button></div></form>";
+  const form = $("form", sheet), field = $("[name=text]", form), go = $("[type=submit]", form);
+  field.value = value;
+  $(".close", sheet).onclick = $("[data-cancel]", form).onclick = () => sheet.close();
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (go.disabled) return;
+    go.disabled = true;
+    field.readOnly = true;                                   // what is on its way is what is in the field
+    try { await save(field.value.trim()); } catch (e) { reasonAfter(field.closest("label"), notSavedText(e)); }
+    go.disabled = false;
+    field.readOnly = false;
+  });
+  field.focus();
+}
+// "Not saved: …" right under a field (or a form)
+function reasonAfter(el, text) {
+  let msg = el.nextElementSibling;
+  if (!msg || !msg.classList.contains("formmsg")) {
+    msg = document.createElement("p");
+    msg.className = "formmsg";
+    msg.setAttribute("role", "alert");
+    el.after(msg);
+  }
+  msg.textContent = text;
+  return msg;
+}
 function openSheet(card) {
   if (!sheet) {
     sheet = document.createElement("dialog");
     sheet.className = "sheet";
     document.body.append(sheet);
-    sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.close(); });
+    // a tap beside the sheet closes it, unless it would throw away typed text
+    sheet.addEventListener("click", (e) => { if (e.target === sheet && !($(".askform [name=text]", sheet) || {}).value) sheet.close(); });
     sheet.addEventListener("close", () => { sheetOpen = false; });
   }
   const d = card.dataset;
@@ -297,46 +348,32 @@ function openSheet(card) {
       } catch (e) { notSaved(e); }
     };
   }
-  $("[data-act=note]", sheet).onclick = async () => {
-    const v = prompt("A comment for the card's history");
-    if (v === null || !v.trim()) return;
-    try {
-      const how = await attempt(cardOp(d, {}, v.trim()),
-                                () => send("POST", "/api/cards/" + encodeURIComponent(d.slug) + "/events", { type: "comment", body: v.trim() }));
-      sheet.close();
-      if (how === "queued") markCard(card, "waiting"); else toast("Note added");
-    } catch (e) { notSaved(e); }
-  };
-  for (const b of $$("[data-act=archive], [data-act=wontdo]", sheet)) {
-    b.onclick = async () => {
-      const wont = b.dataset.act === "wontdo";
-      let reason = "";
-      if (wont) {
-        reason = prompt("Why won’t you do this? (optional)");
-        if (reason === null) return;
-        reason = reason.trim();
-      }
-      const extra = wont ? { outcome: "wontdo", reason } : null;
-      try {
-        const how = await attempt(cardOp(d, { board: "archived" }, "", extra),
-                                  () => send("PATCH", "/api/cards/" + encodeURIComponent(d.slug), Object.assign({ board: "archived" }, extra)));
-        sheet.close();
-        moveCard(card, "archived", how === "queued");
-        if (how !== "queued") { toast(wont ? "Closed as won’t do" : "Archived"); await refreshRev(); }
-      } catch (e) { notSaved(e); }
-    };
-  }
-  $("[data-act=next]", sheet).onclick = async () => {
+  $("[data-act=note]", sheet).onclick = () => ask(d.title, "A comment for the card's history", "", "Add Comment", async (v) => {
+    if (!v) return;
+    const how = await attempt(cardOp(d, {}, v),
+                              () => send("POST", "/api/cards/" + encodeURIComponent(d.slug) + "/events", { type: "comment", body: v }));
     sheet.close();
+    if (how === "queued") markCard(card, "waiting"); else toast("Note added");
+  });
+  const archive = async (extra) => {
+    const how = await attempt(cardOp(d, { board: "archived" }, "", extra),
+                              () => send("PATCH", "/api/cards/" + encodeURIComponent(d.slug), Object.assign({ board: "archived" }, extra)));
+    sheet.close();
+    moveCard(card, "archived", how === "queued");
+    if (how !== "queued") { toast(extra ? "Closed as won’t do" : "Archived"); await refreshRev(); }
+  };
+  for (const b of $$("[data-act=archive]", sheet)) b.onclick = () => archive(null).catch(notSaved);
+  for (const b of $$("[data-act=wontdo]", sheet)) {
+    b.onclick = () => ask(d.title, "Why won’t you do this? (optional)", "", "Close Card", (reason) => archive({ outcome: "wontdo", reason }));
+  }
+  $("[data-act=next]", sheet).onclick = () => {
     const el = card.querySelector(".next");
-    if (el) { el.click(); return; }
-    const v = prompt("Next step", d.next || "");
-    if (v === null) return;
-    try {
-      const how = await attempt(cardOp(d, { next: v.trim() }),
-                                () => send("PATCH", "/api/cards/" + encodeURIComponent(d.slug), { next: v.trim() }));
-      if (how === "queued") { setNext(card, v.trim()); markCard(card, "waiting"); } else location.reload();
-    } catch (e) { notSaved(e); }
+    if (el) { sheet.close(); el.click(); return; }
+    ask(d.title, "Next step", d.next || "", "Save", async (v) => {
+      const how = await attempt(cardOp(d, { next: v }), () => send("PATCH", "/api/cards/" + encodeURIComponent(d.slug), { next: v }));
+      sheet.close();
+      if (how === "queued") { setNext(card, v); markCard(card, "waiting"); } else location.reload();
+    });
   };
   sheetOpen = true;
   sheet.showModal();
@@ -508,12 +545,32 @@ function nowText(op) {
   return "The board now has " + Object.entries(n).map(([k, v]) => k === "board" ? (COLNAME[v] || v)
     : k === "priority" ? (v ? "P" + v : "no priority") : k.replace("_", " ") + " " + (v ? "“" + v + "”" : "empty")).join(", ") + ".";
 }
+// The text typed in a change that wasn't saved, to read, put right and send again (or copy): {name: text}
+const TYPED = ["title", "summary", "description", "next", "blocked_by", "dependsOn", "stream", "goal", "post_url", "text", "url", "comment", "reason"];
+function typedIn(op) {
+  if (op.state === "waiting" || op.kind === "order") return {};
+  return Object.fromEntries(TYPED.filter((k) => op.body[k] && (op.kind === "create" || ["comment", "reason"].includes(k) || k in (op.mine || {})))
+    .map((k) => [k, op.body[k]]));
+}
+// What it was besides that text: its fields below say the rest
+function aboutOf(op) {
+  if (op.kind !== "form" || op.state === "waiting") return op.label;
+  return labelOf(Object.fromEntries(Object.entries(op.mine || {}).filter(([k]) => !TYPED.includes(k))), "",
+    op.body.outcome ? { outcome: op.body.outcome } : null);
+}
+// What is in the outbox sheet's fields for one change
+const fieldsOf = (li) => Object.fromEntries($$("textarea", li).map((t) => [t.name, t.value]));
 function drawOutbox() {
+  const drafts = new Map($$("li[data-id]", outDlg).map((li) => [li.dataset.id, fieldsOf(li)]));     // a redraw keeps what is being typed
   const rows = outbox.map((op) => {
-    const acts = op.state === "refused" || (op.note && op.note.gone) ? '<button type="button" class="quiet" data-drop>Dismiss</button>'
+    const gone = op.note && op.note.gone;
+    const acts = op.state === "refused" ? '<button type="button" data-again>Send Again</button><button type="button" class="quiet" data-drop>Dismiss</button>'
+      : gone ? '<button type="button" class="quiet" data-drop>Dismiss</button>'
       : op.state === "conflict" ? '<button type="button" data-keep>Keep Mine</button><button type="button" class="quiet" data-drop>Use the Board’s</button>' : "";
-    return '<li data-id="' + op.id + '" class="' + op.state + '"><b>' + esc(op.title) + "</b> " + esc(op.label)
+    return '<li data-id="' + op.id + '" class="' + op.state + '"><b>' + esc(op.title) + "</b> " + esc(aboutOf(op))
       + '<span class="why">' + esc(op.state === "waiting" ? "Waiting" : nowText(op)) + "</span>"
+      + Object.entries(typedIn(op)).map(([k, v]) => '<label class="typed">' + esc(k === "dependsOn" ? "depends on" : k.replace("_", " "))
+        + ' <textarea rows="2" name="' + k + '"' + (gone ? " readonly" : "") + ">\n" + esc((drafts.get(String(op.id)) || {})[k] ?? v) + "</textarea></label>").join("")
       + (acts ? '<span class="row">' + acts + "</span>" : "") + "</li>";
   }).join("");
   outDlg.innerHTML = '<div class="grip"></div><button class="close" type="button" aria-label="Close">&times;</button><h4>Waiting to Send</h4>'
@@ -523,8 +580,16 @@ function drawOutbox() {
   $(".close", outDlg).onclick = () => outDlg.close();
   for (const li of $$("li[data-id]", outDlg)) {
     const id = Number(li.dataset.id);
-    const keep = $("[data-keep]", li), drop = $("[data-drop]", li);
-    if (keep) keep.onclick = async () => { await OB.keep(id); await showOutbox(); flushNow(); };
+    const keep = $("[data-keep]", li), drop = $("[data-drop]", li), again = $("[data-again]", li);
+    const resend = (how) => async () => {
+      const op = outbox.find((o) => o.id === id), typed = fieldsOf(li);
+      const mine = Object.fromEntries(Object.entries(op.mine || {}).map(([k, v]) => [k, typed[k] ?? v]));
+      await how(id, typed, op.kind === "form" ? labelOf(mine, typed.comment, { outcome: op.body.outcome, reason: typed.reason }) : op.label);
+      await showOutbox();
+      flushNow();
+    };
+    if (keep) keep.onclick = resend(OB.keep);
+    if (again) again.onclick = resend(OB.again);
     if (drop) drop.onclick = async () => { await OB.drop(id); await showOutbox(); };
   }
   const go = $("[data-send]", outDlg);
@@ -560,8 +625,14 @@ async function flushNow() {
   if (fresh > 0) say.push(fresh === 1 ? "A change needs a look." : fresh + " changes need a look.");
   if (r.signin) say.push("Sign in to send your changes.");
   if (say.length) toast(say.join(" "), 3500);
-  const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-  if ((r.sent || fresh > 0) && !editing && !dragging && !dialogOpen() && !typing) setTimeout(() => location.reload(), 1500);
+  if ((r.sent || fresh > 0) && idle()) reloadSoon();
+}
+const idle = () => !editing && !dragging && !dialogOpen() && !unsaved()
+  && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName));
+// after a send the page is read again, once the message has been seen; not under a sheet somebody opened or a text they
+// began in that moment: then it waits until they are done
+function reloadSoon() {
+  setTimeout(() => { if (idle()) location.reload(); else reloadSoon(); }, 1500);
 }
 if (OB) {
   showOutbox().then(() => { if (navigator.onLine !== false) flushNow(); });
@@ -631,7 +702,7 @@ document.addEventListener("click", (ev) => {
     const input = document.createElement("input");
     input.type = "text";
     input.className = "inline-next";
-    input.maxLength = 500;             // what the board keeps
+    input.setAttribute("aria-label", "Next step");
     // The line shows only the start of a long next step: the field gets the whole one, and closing it unchanged saves nothing.
     input.value = card.dataset.next ?? el.textContent.replace(/^next:\s*/, "");
     const before = input.value.trim();
@@ -639,28 +710,38 @@ document.addEventListener("click", (ev) => {
     input.focus();
     input.select();
     editing = true;
-    let finished = false;
-    const done = async (save) => {
-      if (finished) return;            // Enter, then the blur that taking the field away fires: save once
-      finished = true;
-      editing = false;
-      if (save && input.value.trim() && input.value.trim() !== before) {
-        const v = input.value.trim();
-        try {
-          const how = await attempt(cardOp(card.dataset, { next: v }),
-                                    () => send("PATCH", "/api/cards/" + encodeURIComponent(card.dataset.slug), { next: v }));
-          el.textContent = "next: " + v;
-          card.dataset.next = v;
-          if (how === "queued") markCard(card, "waiting"); else await refreshRev();
-        } catch (e) { notSaved(e); }
-      }
+    let busy = false, closed = false, refused = null, msg = null;
+    const close = () => {
+      closed = true;
+      msg?.remove();
       input.replaceWith(el);
+      editing = !!$("input.inline-next");                      // another card's may be open still
+    };
+    const save = async (again) => {
+      if (closed || busy) return;      // Enter, then the blur that taking the field away fires: save once
+      const v = input.value.trim();
+      if (!v || v === before) { close(); return; }
+      if (v === refused && !again) return;                     // tapped away after a refusal: it stays as it is
+      busy = input.readOnly = true;
+      try {
+        const how = await attempt(cardOp(card.dataset, { next: v }),
+                                  () => send("PATCH", "/api/cards/" + encodeURIComponent(card.dataset.slug), { next: v }));
+        el.textContent = "next: " + v;
+        card.dataset.next = v;
+        close();
+        if (how === "queued") markCard(card, "waiting"); else await refreshRev();
+      } catch (e) {                    // not saved: the field stays open with what was typed, and why
+        busy = input.readOnly = false;
+        refused = v;
+        msg = reasonAfter(input, notSavedText(e));
+        if (document.activeElement !== input) notSaved(e);     // it may be out of sight by now
+      }
     };
     input.addEventListener("keydown", (k) => {
-      if (k.key === "Enter") done(true);
-      if (k.key === "Escape") done(false);
+      if (k.key === "Enter") save(true);
+      if (k.key === "Escape" && !busy) close();
     });
-    input.addEventListener("blur", () => done(true), { once: true });
+    input.addEventListener("blur", () => save(false));
   }
 });
 
@@ -685,7 +766,11 @@ function openNewCard() {
     dlg.addEventListener("click", (ev) => { if (ev.target === dlg || ev.target.closest("[data-close]")) dlg.close(); });
     dlg.addEventListener("close", () => { sheetOpen = false; });
     dlg.addEventListener("cancel", () => { sheetOpen = false; });
-    dlg.addEventListener("submit", () => { const a = dlg.querySelector("select[name=area]"); if (a) store("konbini.newarea", a.value); });
+    dlg.addEventListener("submit", (ev) => {
+      const a = dlg.querySelector("select[name=area]");
+      if (a) store("konbini.newarea", a.value);
+      postForm(ev);            // here, not at the document: machiya.js closes a dialog whose form nobody handled by then
+    });
     new MutationObserver(() => { sheetOpen = dlg.open; }).observe(dlg, { attributes: true, attributeFilter: ["open"] });
     document.addEventListener("keydown", (k) => {
       const t = k.target;

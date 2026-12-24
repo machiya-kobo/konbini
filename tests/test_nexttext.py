@@ -133,12 +133,12 @@ try:
             assert field.count() == 0 and now() == LONG + " Then paint it."
             assert sent == ["PATCH"], sent
             tap(card)
-            assert field.get_attribute("maxlength") == "500", "what the board keeps"
+            assert field.get_attribute("maxlength") is None, "a field with a limit cuts a paste without a word (0.34.4)"
             page.keyboard.press("Escape")
             # the card's own page: its field holds the whole text, and saving the form keeps it
             page.goto(BASE + "/p/lantern")
             own = page.locator("form [name=next]").first
-            assert own.input_value() == LONG + " Then paint it." and own.get_attribute("maxlength") == "500"
+            assert own.input_value() == LONG + " Then paint it." and own.get_attribute("maxlength") is None
             api("/api/cards/lantern", {"next": LONG})
             ctx.close()
         br.close()

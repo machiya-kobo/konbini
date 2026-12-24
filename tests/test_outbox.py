@@ -379,7 +379,14 @@ try:
         st, _, body = call(sport, "GET", "/api/cards/alpha", {"Cookie": "; ".join("%s=%s" % (c["name"], c["value"]) for c in cookies)})
         assert json.loads(body)["board"] == "wip", (st, body[:200])
         # the queue keeps no credentials: only the change itself
-        stored = page.evaluate("indexedDB.databases().then(() => KonbiniOutbox.all())")
+        for attempt in range(3):
+            try:
+                stored = page.evaluate("indexedDB.databases().then(() => KonbiniOutbox.all())")
+                break
+            except Exception as exc:                                 # the page reads itself again shortly after a send
+                if attempt == 2 or "context was destroyed" not in str(exc):
+                    raise
+                page.wait_for_load_state()
         assert stored == [] and not errors, (stored, errors)
         br.close()
     print("outbox browser tests: all passed")

@@ -77,7 +77,8 @@ import bus
 from garden import Garden
 from store import Store
 from timeline import TZ, Timeline, today
-from writer import NAMED, WriteError, Writer, agent_label, client_id, nameless, note_type
+from writer import (NAMED, WriteError, Writer, agent_label, client_id, nameless, note_type, shared_card, shorten,
+                    too_long)
 
 TAILNET_PORT = int(os.environ.get("KANBAN_TAILNET_PORT", "8081"))
 TAILNET_USERS = set(filter(None, os.environ.get("KANBAN_TAILNET_USERS", "").split(",")))
@@ -911,7 +912,7 @@ def make_handler(listener):
                 target = modern.GARDEN_URL + "/api/suggest" if path == "/api/garden/suggest" else self.to_niwa(path)
                 self.send(308, "", "text/plain", headers=[("Location", target)])
                 return
-            api = path.startswith("/api/")
+            api, data = path.startswith("/api/"), {}
             try:
                 data = self.body()
                 if not api and not self.same_origin():
@@ -946,8 +947,9 @@ def make_handler(listener):
                     with writer.lock:
                         ev = writer.store.event_by_client(cid, etype, slug) if cid else None    # a retry: already written
                         if not ev:
-                            ev = writer.event(slug, etype, actor, agent, via, body=text[:2000],
-                                              client_id=cid)
+                            if too_long("comment", text):
+                                raise too_long("comment", text)
+                            ev = writer.event(slug, etype, actor, agent, via, body=text, client_id=cid)
                             writer.touch(slug, slug + " (note)")
                     self.send_json(201, ev)
                 elif self.command in ("POST", "DELETE") and re.match(r"^/api/cards/[^/]+/claim$", path):
@@ -1025,28 +1027,28 @@ def make_handler(listener):
                                     fields[k] = data[k]
                             elif value != orig:
                                 if now.get(k, orig) != orig:
-                                    raise WriteError(409, "%s changed since you opened this page (now: %s); reload and try again"
-                                                     % (k, (now[k] or "empty")[:80]), code="version_conflict")
+                                    raise WriteError(409, "%s changed since you opened this page (now: %s); save again to use yours"
+                                                     % (k, shorten(now[k], 80) or "empty"), code="version_conflict")
                                 fields[k] = data[k]
                         if str(data.get("outcome") or "") == "wontdo" and fields.get("board") == "archived":
                             fields["outcome"], fields["reason"] = "wontdo", data.get("reason") or ""
-                        if fields:
-                            writer.update(slug, fields, actor, agent, areas=areas, via=via)
                         comment = str(data.get("comment") or "").strip()
                         cid = client_id(data.get("client_id"))
+                        if cid and writer.store.event_by_client(cid, "comment", slug):
+                            comment = ""                                # a retry of one that was saved
+                        if too_long("comment", comment):                # before the update: the form is saved whole or not at all
+                            raise too_long("comment", comment)
+                        if fields:
+                            writer.update(slug, fields, actor, agent, areas=areas, via=via)
                         if comment:                                     # after the update validated: a failed save adds no duplicate
-                            if not (cid and writer.store.event_by_client(cid, "comment", slug)):     # nor does a retry of one that was saved
-                                writer.event(slug, "comment", actor, agent, via, body=comment[:2000], client_id=cid)
-                                writer.touch(slug, slug + " (note)")
+                            writer.event(slug, "comment", actor, agent, via, body=comment, client_id=cid)
+                            writer.touch(slug, slug + " (note)")
                     self.back("/p/" + slug)
                 elif self.command == "POST" and path == "/share":
-                    url = str(data.get("url") or "").strip()
-                    text = str(data.get("text") or "").strip()
-                    title = str(data.get("title") or "").strip() or url or text[:80]
-                    summary = " ".join(x for x in (text, url) if x)[:300]
-                    card = writer.create({"title": title[:120], "area": data.get("area") or "projects", "board": "backlog",
-                                          "summary": summary, "description": "\n\n".join(x for x in (text, url) if x)},
-                                         actor, agent, areas=areas, via=via)
+                    shared = shared_card(data.get("title"), data.get("text"), data.get("url"))
+                    card = writer.create(dict(shared, area=data.get("area") or "projects", board="backlog",
+                                              client_id=data.get("client_id")),
+                                         actor, agent, areas=areas, via=via, whole=True)
                     self.send(302, "", "text/plain", headers=[("Location", "/p/" + card["slug"])])
                 elif self.command == "POST" and path == "/new":
                     fields = {k: data.get(k) for k in ("title", "area", "board", "summary", "stream", "priority", "description")}
@@ -1060,8 +1062,30 @@ def make_handler(listener):
                 if api:
                     self.send_json(e.status, dict(error=e.message, **e.extra), close)
                 else:
-                    ctx = self.ctx()
-                    self.send(e.status, V(ctx).message(ctx, "Not Saved", e.message), headers=close)
+                    self.not_saved(path, data, e.status, e.message, close)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                raise
+            except Exception as exc:        # a fault in the board: a form still comes back with what was typed in it
+                if api or self._started:
+                    raise
+                sys.stderr.write("%s %s internal error: %s\n" % (listener, self.log_name(), type(exc).__name__))
+                self.not_saved(path, data, 500, "the board had an error")
+
+        def not_saved(self, path, data, status, why, headers=()):
+            """The page for a form that was refused: the reason, and the form again with what was typed, so a browser without
+            JavaScript loses nothing. (board.js and outbox.js read the reason from it: `main.msg p`, the first one.)"""
+            ctx, again = self.ctx(), ""
+            if not self.same_origin():      # another site's form: nothing of it is shown
+                data = {}
+            slug = path.split("/")[2] if path.startswith("/p/") else ""
+            card = store.card(slug) if slug else None
+            if card:
+                again = modern.card_form_again(ctx, card, path[len("/p/" + slug):], data, writer.description(card), known_areas())
+            elif path == "/new":
+                again = modern.new_again(ctx, data)
+            elif path == "/share":
+                again = modern.share_form(sorted({c["area"] for c in store.cards() if c["board"]} | {"projects"}), data)
+            self.send(status, V(ctx).message(ctx, "Not Saved", why, again=again or modern.typed_text(data)), headers=headers)
 
         do_POST = do_PATCH = do_PUT = do_DELETE = do_write
 

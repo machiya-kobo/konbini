@@ -7,10 +7,12 @@
 //   kind "form":   POST /p/<slug> with the card form's fields (body), each with what it was based on (o_<name>), so the
 //                  board's own rule refuses a field somebody else changed meanwhile (409); "comment" adds a history line
 //   kind "order":  POST /api/order {board, slugs, from} (a drag); the board skips a card that moved meanwhile
-//   kind "create": POST /api/cards {title, area, board, summary}; `tmp` is the card's stand-in slug until the board
-//                  answers with the real one, which then replaces it in the entries behind it
+//   kind "create": POST /api/cards {title, area, board, summary, …}, or with `path` "/share" the Capture form as it was
+//                  filled in; `tmp` is the card's stand-in slug until the board answers with the real one, which then
+//                  replaces it in the entries behind it
 //   state: "waiting" (to send), "conflict" (the card changed or is gone: the person decides; `note` is the board's
-//   now), "refused" (the board said no for another reason: shown until dismissed; `note` is why)
+//   now), "refused" (the board said no for another reason: shown, with the text typed, until it is sent
+//   again or dismissed; `note` is why)
 // Nothing here stores a credential: each send goes with the browser's own session cookie, as any page request does.
 (function () {
   "use strict";
@@ -84,6 +86,9 @@
         method: "POST", body: new URLSearchParams(op.body), credentials: "same-origin", redirect: "manual",
       }, limit()));
     }
+    if (op.path === "/share") {                                    // its redirect is followed: the new card's address
+      return fetch(op.path, Object.assign({ method: "POST", body: new URLSearchParams(op.body), credentials: "same-origin" }, limit()));
+    }
     const url = op.kind === "order" ? "/api/order" : "/api/cards";
     return fetch(url, Object.assign({ method: "POST", headers: { "Content-Type": "application/json" },
                                       body: JSON.stringify(op.body), credentials: "same-origin" }, limit()));
@@ -107,7 +112,11 @@
           return "conflict";
         }
       }
-      if (op.kind === "create") op.created = (await r.json().catch(() => ({}))).slug || "";
+      if (op.path === "/share") {
+        const at = /^\/p\/([^/]+)$/.exec(new URL(r.url).pathname);
+        if (!at) return "signin";                                  // sent somewhere else: a sign-in page
+        op.created = decodeURIComponent(at[1]);
+      } else if (op.kind === "create") op.created = (await r.json().catch(() => ({}))).slug || "";
       return "sent";
     }
     if (r.status === 401) return "signin";
@@ -120,7 +129,13 @@
       if (!now) { op.note = { gone: true }; return "conflict"; }
       const mine = op.mine || {};
       const diff = Object.keys(mine).filter((k) => norm(k, now[k]) !== norm(k, mine[k]));
-      if (!diff.length) return "sent";                           // the board has these values already
+      if (!diff.length) {                                        // the board has these values already
+        const { comment, client_id } = op.body;
+        if (!comment || !Object.keys(mine).length) return "sent";
+        op.body = { comment, client_id };                          // but maybe not the comment that went with them
+        op.mine = {};
+        return sendOne(op);
+      }
       op.note = {};
       for (const k of Object.keys(mine)) op.note[k] = norm(k, now[k]);
       return "conflict";
@@ -177,11 +192,30 @@
     if (self.navigator && navigator.locks && navigator.locks.request) return navigator.locks.request(LOCK, flushLocked);
     return flushLocked();
   }
-  // Keep Mine: send it again without what it was based on (the board then takes these values); a card that is gone
-  // can't be kept. Use the Board's (or Dismiss): drop it.
-  async function keep(id) {
+  // Send Again: a refused one, as it was put right. fields: {name: text} typed in the outbox since; label: what it is now.
+  async function again(id, fields, label) {
     const op = (await all()).find((o) => o.id === id);
     if (!op) return;
+    edit(op, fields, label);
+    op.state = "waiting";
+    delete op.note;
+    await put(op);
+    changed();
+  }
+  function edit(op, fields, label) {
+    if (label) op.label = label;
+    for (const [k, v] of Object.entries(fields || {})) {
+      op.body[k] = v;
+      if (op.mine && k in op.mine) op.mine[k] = v;
+      if (k === "title" && op.kind === "create" && v) op.title = v;
+    }
+  }
+  // Keep Mine: send it again without what it was based on (the board then takes these values); a card that is gone
+  // can't be kept. Use the Board's (or Dismiss): drop it.
+  async function keep(id, fields, label) {
+    const op = (await all()).find((o) => o.id === id);
+    if (!op) return;
+    edit(op, fields, label);
     if (op.kind === "form") for (const k of Object.keys(op.body)) if (k.startsWith("o_")) delete op.body[k];
     if (op.kind === "order") delete op.body.from;
     op.state = "waiting";
@@ -199,5 +233,5 @@
     } catch (e) { /* no worker, or no Background Sync */ }
   }
 
-  self.KonbiniOutbox = { FIELDS, SYNC, all, add, put, drop, keep, flush, sync, norm, channel };
+  self.KonbiniOutbox = { FIELDS, SYNC, all, add, put, drop, keep, again, flush, sync, norm, channel };
 })();

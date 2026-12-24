@@ -345,6 +345,7 @@ main.detail.cardpage h1.ntitle { margin-top: 0; }
   .cardmain, .cardside { display: contents; }
   .cardside > table.detail { order: 1; }
   .cardmain > .editform { order: 2; margin-bottom: 0; }
+  .cardmain > .editform + .formmsg { order: 2; }      /* why it was not saved: under the form, not above the title */
   .cardside > :not(table.detail) { order: 3; }
   .cardside > .tagsec.repos { margin-top: 0; }
   .cardside > .readsec { margin: 0; }
@@ -462,7 +463,17 @@ li.skiprow .skipform { margin-left: auto; }
 .kitbody h1 { display: none; }
 .kitbody pre { font-size: 13px; }
 .kitbody table { font-size: 13px; }
-.formmsg { margin: 6px 0 0; font-size: 13px; color: var(--orange); }
+.formmsg { margin: 6px 0 0; font-size: 13px; color: var(--orange); overflow-wrap: anywhere; }
+.card .formmsg { margin: 4px 0 0; font-size: 12px; }
+/* a refused form without JavaScript: its page has the reason, then the form again as it was typed */
+main.msg > :is(.editform, .closeout, .tagsec) { max-width: 640px; margin-inline: auto; }
+main.msg > :is(.closeout, .tagsec) { justify-content: center; }
+/* a line of text asked for in the card's sheet */
+.askform { display: grid; gap: 10px; }
+.askform label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+.askform input { width: 100%; box-sizing: border-box; }
+.askform .row { display: flex; justify-content: flex-end; gap: 8px; }
+.askform .formmsg { margin: 0; }
 .toast { position: fixed; left: 50%; bottom: calc(80px + var(--sab)); transform: translateX(-50%); background: var(--hl); color: var(--fg); padding: 8px 14px; border-radius: 10px; box-shadow: var(--shadow); font-size: 13px; z-index: 30; }
 .ev-write { color: var(--magenta); }
 .postlink { color: var(--green); }
@@ -569,6 +580,8 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .outlist li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .outlist .why, .outbox p.why { display: block; color: var(--muted); margin: 2px 0 0; }
 .outlist li.conflict .why, .outlist li.refused .why { color: var(--red); }
+.outlist .typed { display: grid; gap: 3px; margin: 6px 0 0; color: var(--muted); }
+.outlist .typed textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 .outbox .row { display: flex; gap: 6px; margin: 6px 0 0; }
 .waitmsg { color: var(--yellow); font-size: 13px; margin: -4px 0 10px; }
 

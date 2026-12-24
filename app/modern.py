@@ -403,24 +403,49 @@ def new_form(areas, streams=()):
     """The New Card dialog (board.js opens it from the header's button, or the n key): a title and an area, the least a
     card needs. The vault's area/* names are a select; a vault with none yet gets a text box for its first one (a new area/*
     tag is a maintainer's to create, so the form confirms it). "More" holds what a card can start with besides those."""
-    if areas:
-        field = '<select name="area">%s</select>' % "".join('<option value="%s">%s</option>' % (e(a), e(a)) for a in areas)
-    else:
-        field = ('<input type="text" name="area" maxlength="40" placeholder="first lane, e.g. tools" required> '
-                 '<input type="hidden" name="confirm_new_tags" value="1">')
     return ('<dialog class="newdlg" aria-labelledby="newtitle"><form class="newform" method="post" action="/new">'
-            '<h2 id="newtitle">New Card</h2>'
-            '<label>Title <input type="text" name="title" maxlength="120" placeholder="Fix the porch light" required></label>'
-            '<label>Area %s</label>'
-            '<details class="newmore"><summary>More</summary>'
-            '<label>Summary <input type="text" name="summary" maxlength="500" placeholder="Swap in a warm LED"></label>'
-            '<label>Stream <input type="text" name="stream" maxlength="120" list="streams" placeholder="Home Repairs"></label>'
-            '<label>Priority <select name="priority"><option value="">-</option><option value="1">High</option>'
-            '<option value="2">Normal</option><option value="3">Low</option></select></label>'
-            '<label>Description <textarea name="description" rows="4"></textarea></label>'
-            '</details>'
+            '<h2 id="newtitle">New Card</h2>%s'
             '<div class="newacts"><button type="button" class="quiet" data-close>Cancel</button>'
-            '<button type="submit">Add to Backlog</button></div>%s</form></dialog>' % (field, stream_list(streams)))
+            '<button type="submit">Add to Backlog</button></div>%s</form></dialog>' % (new_fields(areas), stream_list(streams)))
+
+
+def in_area(text):
+    """Text inside a <textarea>, whose first line break a browser drops."""
+    return ("\n" if text.startswith("\n") else "") + e(text)
+
+
+def options(choices, value=""):
+    """<option>s for [(value, label)], this one selected."""
+    return "".join('<option value="%s"%s>%s</option>' % (e(v), " selected" if v == value else "", e(label)) for v, label in choices)
+
+
+def new_fields(areas, values=None):
+    """The New Card form's fields, holding `values` (what was typed, when the board refused it). None of them has a maxlength,
+    here or in the other forms: a browser cuts a longer paste to it without a word, and the board's answer says the numbers."""
+    values = values or {}
+    get = lambda key: str(values.get(key) or "")
+    if areas:
+        field = '<select name="area">%s</select>' % options([(a, a) for a in areas], get("area"))
+    else:
+        field = ('<input type="text" name="area" value="%s" placeholder="first lane, e.g. tools" required> '
+                 '<input type="hidden" name="confirm_new_tags" value="1">' % e(get("area")))
+    more = any(get(k) for k in ("summary", "stream", "priority", "description"))
+    return ('<label>Title <input type="text" name="title" value="%s" placeholder="Fix the porch light" required></label>'
+            '<label>Area %s</label>'
+            '<details class="newmore"%s><summary>More</summary>'
+            '<label>Summary <input type="text" name="summary" value="%s" placeholder="Swap in a warm LED"></label>'
+            '<label>Stream <input type="text" name="stream" value="%s" list="streams" placeholder="Home Repairs"></label>'
+            '<label>Priority <select name="priority">%s</select></label>'
+            '<label>Description <textarea name="description" rows="4">%s</textarea></label>'
+            '</details>'
+            % (e(get("title")), field, " open" if more else "", e(get("summary")), e(get("stream")),
+               options([("", "-"), ("1", "High"), ("2", "Normal"), ("3", "Low")], get("priority")), in_area(get("description"))))
+
+
+def new_again(ctx, values):
+    """The New Card form on a page of its own, when the board refused it."""
+    return ('<form class="editform" method="post" action="/new">%s<div class="row"><button type="submit">Add to Backlog</button></div></form>'
+            % new_fields(getattr(ctx, "areas", ()), values))
 
 
 def stream_list(streams):
@@ -934,7 +959,7 @@ def closed_note(col, closeout):
     return '<p class="closed" role="status"><b>%s</b> Move it back to a column to reopen it.</p>' % what
 
 
-def closeout_forms(card):
+def closeout_forms(card, reason=None):
     """Archive, and Won't do with an optional reason (both a move to Archived through the card form, so a card changed
     meanwhile is refused like any other edit)."""
     slug, col = quote(card["slug"]), e(card["board"] or "")
@@ -942,10 +967,11 @@ def closeout_forms(card):
     return ('<div class="closeout">'
             '<form class="archiveform" method="post" action="/p/%s">%s'
             '<button type="submit" class="quiet" title="Take it off the board; the note stays">Archive</button></form>'
-            '<details class="wontdo"><summary>Won&rsquo;t do&hellip;</summary>'
+            '<details class="wontdo"%s><summary>Won&rsquo;t do&hellip;</summary>'
             '<form method="post" action="/p/%s">%s<input type="hidden" name="outcome" value="wontdo">'
-            '<input type="text" name="reason" maxlength="300" placeholder="why not? (optional)" aria-label="Reason">'
-            '<button type="submit">Close Card</button></form></details></div>' % (slug, hidden, slug, hidden))
+            '<input type="text" name="reason" value="%s" placeholder="why not? (optional)" aria-label="Reason">'
+            '<button type="submit">Close Card</button></form></details></div>'
+            % (slug, hidden, " open" if reason is not None else "", slug, hidden, e(reason or "")))
 
 
 def detail(ctx, card, cards, events=(), claim=None, tagmsg="", pending="", reading="", dep=None, description="",
@@ -1041,39 +1067,63 @@ def link_or_text(url):
     return e(url)
 
 
-def edit_form(ctx, card, description="", areas=()):
+def edit_form(ctx, card, description="", areas=(), comment=""):
     originals = "".join('<input type="hidden" name="o_%s" value="%s">' % (k, e(v)) for k, v in form_values(card, description).items())
-    pri = "".join('<option value="%s"%s>%s</option>' % (v, " selected" if str(card.get("priority") or "") == v else "", l)
-                  for v, l in (("", "-"), ("1", "High (P1)"), ("2", "Normal (P2)"), ("3", "Low (P3)")))
-    lanes = sorted(set(areas) | ({card["area"]} if card.get("area") else set()), key=str.lower)
-    lane = "".join('<option value="%s"%s>%s</option>' % (e(a), " selected" if a == card.get("area") else "", e(a)) for a in lanes)
-    finished = (card.get("board") in ("done", "archived")) or (card.get("post") or "none") != "none"
+    return card_fields(card, form_values(card, description), originals, areas, comment)
+
+
+def card_form_again(ctx, card, what, data, description="", areas=()):
+    """The form on a card's page that the board refused, holding what was typed in it. what: "" (the card's own forms),
+    "/tags" or "/repos"."""
+    if what == "/tags":
+        return tags_form(card, "", str(data.get("add") or ""), data.get("confirm") in ("1", "true", True)) if data.get("add") else ""
+    if what == "/repos":
+        return repos_form(card, str(data.get("add") or "")) if data.get("add") else ""
+    if data.get("outcome"):
+        return closeout_forms(card, str(data.get("reason") or "")) if card.get("board") != "archived" else ""
+    now = form_values(card, description)
+    if not data.get("comment") and not any(k in data for k in now):
+        return ""                                                       # a move: nothing was typed
+    # What you changed is as you typed it; what you only passed through is as the board has it now, and so is what each
+    # is compared with (o_<name>): saving again takes yours, also over somebody else's change, which the reason names.
+    text = lambda v: str(v if v is not None else "").replace("\r\n", "\n")
+    mine = {k: text(data[k]) for k in now if k in data and text(data[k]) != text(data.get("o_" + k, now[k]))}
+    originals = "".join('<input type="hidden" name="o_%s" value="%s">' % (k, e(v)) for k, v in now.items())
+    return card_fields(card, dict(now, **mine), originals, areas, str(data.get("comment") or ""))
+
+
+def card_fields(card, values, originals="", areas=(), comment=""):
+    """The card page's edit form holding `values` (form_values' names)."""
+    get = values.get
+    pri = options([("", "-"), ("1", "High (P1)"), ("2", "Normal (P2)"), ("3", "Low (P3)")], get("priority"))
+    lane = options([(a, a) for a in sorted(set(areas) | {get("area")} - {""}, key=str.lower)], get("area"))
+    finished = card.get("board") in ("done", "archived") or get("post") != "none"
     post = ('<label>Post <select name="post">%s</select></label>'
             '<label>Post URL <input type="text" name="post_url" value="%s" placeholder="https://example.com/blog/..."></label>'
-            % (post_options(card), e(card.get("post_url")))) if finished else ""
+            % (post_options(card, get("post")), e(get("post_url")))) if finished else ""
     return (
         '<form class="editform" method="post" action="/p/%s">'
-        '<label>Title <input type="text" name="title" value="%s" maxlength="120" required></label>'
-        '<label>Summary <input type="text" name="summary" value="%s" maxlength="500" placeholder="Swap in a warm LED"></label>'
+        '<label>Title <input type="text" name="title" value="%s" required></label>'
+        '<label>Summary <input type="text" name="summary" value="%s" placeholder="Swap in a warm LED"></label>'
         '<label>Description <textarea name="description" rows="6">%s</textarea></label>'
         '<label>Stream <input type="text" name="stream" value="%s" list="streams" placeholder="Home Repairs"></label>'
         '<label>Area <select name="area">%s</select><small>The swimlane it sits in.</small></label>'
         '<label>Priority <select name="priority">%s</select></label>'
-        '<label>Next <input type="text" name="next" value="%s" maxlength="500"></label>'
+        '<label>Next <input type="text" name="next" value="%s"></label>'
         '<label>Due <input type="date" name="due" value="%s"></label>'
         '<details class="more"><summary>More</summary>'
-        '<label>Waiting on <input type="text" name="blocked_by" value="%s" maxlength="300" placeholder="what is holding it up"></label>'
+        '<label>Waiting on <input type="text" name="blocked_by" value="%s" placeholder="what is holding it up"></label>'
         '<label>Depends on <input type="text" name="dependsOn" value="%s" placeholder="card titles, comma-separated"></label>'
         '<label>Goal <input type="text" name="goal" value="%s" placeholder="the goal it counts toward" list="goals"></label>'
         '%s</details>'
-        '<label>Comment <input type="text" name="comment" value="" placeholder="a line for the history"></label>'
+        '<label>Comment <input type="text" name="comment" value="%s" placeholder="a line for the history"></label>'
         '%s<div class="row"><button type="submit">Save</button></div></form>'
-    ) % (quote(card["slug"]), e(card.get("title")), e(card.get("summary")), e(description), e(card.get("stream")), lane, pri,
-         e(card.get("next")), e(card.get("due")), e(card.get("blocked_by")), e(", ".join(card.get("dependsOn") or [])),
-         e(card.get("goal")), post, originals)
+    ) % (quote(card["slug"]), e(get("title")), e(get("summary")), in_area(get("description")),
+         e(get("stream")), lane, pri, e(get("next")), e(get("due")), e(get("blocked_by")), e(get("dependsOn")), e(get("goal")),
+         post, e(comment), originals)
 
 
-def tags_form(card, tagmsg="", pending=""):
+def tags_form(card, tagmsg="", pending="", confirm=None):
     chips = "".join(
         '<form class="tagchip" method="post" action="/p/%s/tags"><input type="hidden" name="remove" value="%s">'
         '<span class="tag">%s</span><button type="submit" class="x" aria-label="remove %s">&times;</button></form>'
@@ -1082,11 +1132,11 @@ def tags_form(card, tagmsg="", pending=""):
             '<form class="tagadd" method="post" action="/p/%s/tags"><input type="text" name="add" placeholder="topic/x" value="%s">'
             '<label class="check"><input type="checkbox" name="confirm" value="1"%s> new tag</label>'
             '<button type="submit" class="quiet">Add</button></form></div>%s</section>'
-            % (chips, quote(card["slug"]), e(pending), " checked" if pending else "",
+            % (chips, quote(card["slug"]), e(pending), " checked" if (pending if confirm is None else confirm) else "",
                ('<p class="tagmsg">%s</p>' % e(tagmsg)) if tagmsg else ""))
 
 
-def repos_form(card):
+def repos_form(card, pending=""):
     """The card's repos (the frontmatter's `repos:`, else its legacy `repo:`): chips to remove one, a box to add more, and
     Confirm when the list is the one `repo:` gave (it saves it as `repos:` and drops `repo:`). Posts to /p/<slug>/repos."""
     slug, repos = quote(card["slug"]), card.get("repos") or []
@@ -1099,10 +1149,10 @@ def repos_form(card):
         if card.get("repo") and repos == [repo_name(card["repo"])] else ""
     return ('<section class="tagsec repos"><h3 class="sechead">Repos</h3><div class="tagrow">%s'
             '<form class="tagadd" method="post" action="/p/%s/repos">'
-            '<input type="text" name="add" placeholder="name or URL" aria-label="Add a repo">'
+            '<input type="text" name="add"%s placeholder="name or URL" aria-label="Add a repo">'
             '<button type="submit" class="quiet">Add</button></form></div>%s'
             '<p class="repohelp">Commits in these repos show on Now.</p></section>'
-            % (chips, slug, guessed))
+            % (chips, slug, ' value="%s"' % e(pending) if pending else "", guessed))
 
 
 def history(ctx, events):
@@ -1143,23 +1193,41 @@ def archived(ctx, cards, activity=None, closeouts=None):
 
 
 def share(ctx, cards, title="", url="", text="", lanes=()):
-    opts = "".join('<option value="%s"%s>%s</option>' % (e(l), " selected" if l == "projects" else "", e(l)) for l in lanes)
     body = ('<main class="detail share"><h1 class="ntitle">Capture</h1>'
-            '<p class="none">Share to Konbini from your phone or browser.</p>'
-            '<form class="editform" method="post" action="/share">'
-            '<label>Title <input type="text" name="title" value="%s" required></label>'
-            '<label>Link <input type="text" name="url" value="%s"></label>'
-            '<label>Notes <input type="text" name="text" value="%s"></label>'
-            '<label>Area <select name="area">%s</select></label>'
-            '<div class="row"><button type="submit">Add to Backlog</button></div></form></main>'
-            % (e(title), e(url), e(text), opts))
+            '<p class="none">Share to Konbini from your phone or browser.</p>%s</main>'
+            % share_form(lanes, {"title": title, "url": url, "text": text}))
     return page(ctx, "Capture", board_header(ctx, counts_of(cards), "Capture", "") + body, KANBAN_TABS, "board")
 
 
-def message(ctx, title, text, actions=(("/", "Go to the Board"),)):
-    """A short page (a write that wasn't saved, ...) inside the room's header and tabs, never a dead end."""
-    return page(ctx, title, header(ctx, ROOM, "/", KANBAN_NAV, "") + shell.message(title, text, actions),
-                KANBAN_TABS, "")
+def share_form(lanes, values):
+    """The Capture form, holding what was shared (or typed, when the board refused it)."""
+    get = lambda key: str(values.get(key) or "")
+    return ('<form class="editform" method="post" action="/share">'
+            '<label>Title <input type="text" name="title" value="%s" required></label>'
+            '<label>Link <input type="text" name="url" value="%s"></label>'
+            '<label>Notes <textarea name="text" rows="3">%s</textarea></label>'
+            '<label>Area <select name="area">%s</select></label>'
+            '<div class="row"><button type="submit">Add to Backlog</button></div></form>'
+            % (e(get("title")), e(get("url")), in_area(get("text")),
+               options([(l, l) for l in lanes], get("area") or "projects")))
+
+
+def message(ctx, title, text, actions=(("/", "Go to the Board"),), again=""):
+    """A short page (a write that wasn't saved, ...) inside the room's header and tabs, never a dead end. again: the refused
+    form, or what was typed in it, under the reason."""
+    body = shell.message(title, text, actions)
+    if again:
+        body = body.rsplit("</main>", 1)[0] + again + "</main>"
+    return page(ctx, title, header(ctx, ROOM, "/", KANBAN_NAV, "") + body, KANBAN_TABS, "")
+
+
+def typed_text(data):
+    """What was typed in a form that can't be shown again (its card is gone): to read and copy."""
+    skip = ("slug", "client_id", "board", "area", "priority", "post", "outcome", "confirm", "confirm_new_tags", "remove")
+    rows = "".join('<label>%s <textarea readonly rows="3">%s</textarea></label>' % (e(k.replace("_", " ").capitalize()), e(v))
+                   for k, v in data.items() if isinstance(v, str) and v.strip() and k not in skip and not k.startswith("o_")
+                   and v.replace("\r\n", "\n") != str(data.get("o_" + k, "")).replace("\r\n", "\n"))
+    return '<div class="editform">%s</div>' % rows if rows else ""
 
 
 def not_found(ctx, what=""):

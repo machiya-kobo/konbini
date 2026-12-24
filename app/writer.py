@@ -39,7 +39,9 @@ VERIFY_SECONDS = int(os.environ.get("KANBAN_VERIFY_SECONDS", "3600"))
 AUTHOR = (os.environ.get("KANBAN_GIT_AUTHOR_NAME", "").strip() or "konbini",
           os.environ.get("KANBAN_GIT_AUTHOR_EMAIL", "").strip() or "konbini@localhost")
 
-LIMITS = {"title": 120, "summary": 500, "next": 500, "blocked_by": 300}      # characters an edit may have; else 120
+# The characters the board keeps of a text somebody types (else 120). What is longer is refused (too_long), never cut.
+LIMITS = {"title": 120, "summary": 500, "next": 500, "blocked_by": 300, "reason": 300, "comment": 2000, "description": 20000,
+          "type": 20}
 SCALARS = ("board", "next", "blocked_by", "priority", "summary", "title", "rank", "updated", "post", "post_url")
 POST_STATES = ("none", "idea", "outlined", "drafting", "published", "skipped")
 TAG_RE = re.compile(r"^[a-z]+/[A-Za-z0-9][A-Za-z0-9._-]*\Z")
@@ -101,7 +103,7 @@ BOARD_EVENTS = ("create", "move", "edit", "topic_created", "publish", "unpublish
 
 def note_type(value):
     """The type of a caller's own event: "comment" unless it names another that isn't the board's."""
-    etype = one_line(value, 20) or "comment"
+    etype = kept("type", value) or "comment"
     if plain_name(etype) in BOARD_EVENTS:
         raise WriteError(422, "the board writes %s events itself; send a comment" % etype)
     return etype
@@ -126,6 +128,28 @@ def one_line(value, limit):
     """Text for a title or a summary: control characters and every kind of line break collapse to single spaces, what
     isn't a character is dropped, then the first `limit` characters (None: all of them)."""
     return " ".join(CONTROL_CHARS.sub(" ", NOT_TEXT.sub("", str(value or ""))).split())[:limit].strip()
+
+
+def too_long(key, text):
+    """The refusal of a text longer than the board keeps, in the same words everywhere, or None."""
+    limit = LIMITS.get(key, 120)
+    if len(text) > limit:
+        return WriteError(422, "%s is too long: %d characters, the board keeps %d" % (key, len(text), limit))
+
+
+def kept(key, value):
+    """A typed text as one line, whole: a 422 when it is longer than the board keeps."""
+    text = one_line(value, None)
+    err = too_long(key, text)
+    if err:
+        raise err
+    return text
+
+
+def shorten(text, limit):
+    """One line of at most `limit` characters; an ellipsis says that there was more."""
+    text = one_line(text, None)
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
 def plain_name(text):
@@ -209,7 +233,6 @@ def in_fence(fence, line):
 
 
 STUB_RE = re.compile(r"^>[ \t]*Stub created by Konbini\.[^\n]*$", re.M)
-DESCRIPTION_MAX = 20000
 
 
 def lead_span(text):
@@ -242,15 +265,38 @@ def lead_of(text):
     return STUB_RE.sub("", text[start:end].replace("\r\n", "\n")).strip()
 
 
-def clean_description(value):
-    """A description as the board will write it: text, bounded. A line git would read as a merge conflict (a bare
-    =======, or one starting <<<<<<< or >>>>>>>) is indented one space, so pasted text always saves."""
+def clean_description(value, whole=False):
+    """A description as the board will write it: text, bounded (unless `whole`: a share is never refused). A line git would
+    read as a merge conflict (a bare =======, or one starting <<<<<<< or >>>>>>>) is indented one space, so pasted text always
+    saves."""
     if value is not None and not isinstance(value, str):
         raise WriteError(422, "description must be text")
     text = CONTROL_CHARS.sub(lambda m: m.group(0) if m.group(0) in "\n\t" else " ", NOT_TEXT.sub("", value or "").replace("\r\n", "\n").replace("\r", "\n")).strip()
-    if len(text) > DESCRIPTION_MAX:
-        raise WriteError(422, "the description is too long (%d characters at most)" % DESCRIPTION_MAX)
+    err = None if whole else too_long("description", text)
+    if err:
+        raise err
     return CONFLICT_RE.sub(lambda m: " " + m.group(0), text)
+
+
+def shared_text(text):
+    """Text from a share sheet as a description can hold it (set_lead), all of it: a line that would start a new section gets
+    a backslash (Markdown then shows it as it was typed), and a code fence left open is closed."""
+    out, fence = [], ""
+    for line in re.sub("\r\n|[\r\u2028\u2029]", "\n", text).split("\n"):
+        was, fence = fence, in_fence(fence, line)
+        out.append("\\" + line if (not was and HEADING_RE.match(line)) or STUB_RE.match(line) else line)
+    return "\n".join(out + ([fence] if fence else []))
+
+
+def shared_card(title, text, url):
+    """{title, summary, description} of a card made from a share. Nobody can correct a phone's share sheet, so nothing is too
+    long here: the title and the summary are shortened (with an ellipsis), and the description holds the whole of what was
+    shared, the title too when the card's isn't all of it."""
+    title, text, url = (str(x or "").strip() for x in (title, text, url))
+    name = shorten(title or url or text, 120 if title or url else 80)
+    parts = [title if title and one_line(title, None) != name else "", text, url]
+    return {"title": name, "summary": shorten(" ".join(x for x in (text, url) if x), 300),
+            "description": "\n\n".join(shared_text(x) for x in parts if x)}
 
 
 def set_lead(text, description):
@@ -588,7 +634,7 @@ class Writer:
                     value, limit = one_line(fields[key], None), LIMITS.get(key, 120)
                     if len(value) > limit:       # never cut: the note's own long text stays, a new one is refused
                         if value != one_line(card.get(key), None):
-                            raise WriteError(422, "%s is too long: %d characters, the board keeps %d" % (key, len(value), limit))
+                            raise too_long(key, value)
                         value = card.get(key)
                     scalars[key] = value
             if "title" in scalars and not scalars["title"]:
@@ -610,7 +656,7 @@ class Writer:
                 outcome = str(fields["outcome"] or "").strip().lower()
                 if outcome not in ("", "wontdo"):
                     raise WriteError(422, "outcome must be wontdo")
-                reason = one_line(fields.get("reason"), 300)
+                reason = kept("reason", fields.get("reason"))
             if "due" in fields:
                 due = str(fields["due"] or "").strip()
                 if due and not is_date(due):
@@ -796,7 +842,8 @@ class Writer:
                         failed[slug] = err.message
         return skipped, failed
 
-    def create(self, fields, actor, agent, areas=None, via=""):
+    def create(self, fields, actor, agent, areas=None, via="", whole=False):
+        """A new card and its note. whole: a description of any length (a share's, shared_card)."""
         cid = client_id(fields.get("client_id"))
         with self.lock:
             if cid:                     # a retry of a create whose answer was lost (an outbox): the card it made
@@ -813,10 +860,8 @@ class Writer:
                 value = fields.get(key)
                 if value is not None and (not isinstance(value, list) or not all(isinstance(x, str) for x in value)):
                     raise WriteError(422, "%s must be a list of text" % key)
-            title = one_line(fields.get("title"), 120)
-            summary = one_line(fields.get("summary"), 500)
-            stream = one_line(fields.get("stream"), 120)
-            description = clean_description(fields.get("description")) or summary    # the lead; the summary when none is given
+            title, summary, stream, project = (kept(key, fields.get(key)) for key in ("title", "summary", "stream", "project"))
+            description = clean_description(fields.get("description"), whole) or summary    # the lead; the summary when none is given
             fields = dict(fields, summary=summary)
             if not title:
                 raise WriteError(422, "title is required")
@@ -826,7 +871,7 @@ class Writer:
             col = str(fields.get("board") or fields.get("status") or "backlog").lower()
             if col not in COLUMNS:
                 raise WriteError(422, "board must be one of " + ", ".join(COLUMNS))
-            slug = new_slug(one_line(fields.get("project"), 120) or title)
+            slug = new_slug(project or title)
             if self.store.card(slug):
                 raise WriteError(409, "a card with slug %s exists" % slug, code="exists", slug=slug)
             name = file_name(title) or slug

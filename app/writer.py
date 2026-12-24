@@ -39,6 +39,7 @@ VERIFY_SECONDS = int(os.environ.get("KANBAN_VERIFY_SECONDS", "3600"))
 AUTHOR = (os.environ.get("KANBAN_GIT_AUTHOR_NAME", "").strip() or "konbini",
           os.environ.get("KANBAN_GIT_AUTHOR_EMAIL", "").strip() or "konbini@localhost")
 
+LIMITS = {"title": 120, "summary": 500, "next": 500, "blocked_by": 300}      # characters an edit may have; else 120
 SCALARS = ("board", "next", "blocked_by", "priority", "summary", "title", "rank", "updated", "post", "post_url")
 POST_STATES = ("none", "idea", "outlined", "drafting", "published", "skipped")
 TAG_RE = re.compile(r"^[a-z]+/[A-Za-z0-9][A-Za-z0-9._-]*\Z")
@@ -123,7 +124,7 @@ NOT_TEXT = re.compile("[\ud800-\udfff\ufffe\uffff]")      # no characters: neith
 
 def one_line(value, limit):
     """Text for a title or a summary: control characters and every kind of line break collapse to single spaces, what
-    isn't a character is dropped, then the first `limit` characters."""
+    isn't a character is dropped, then the first `limit` characters (None: all of them)."""
     return " ".join(CONTROL_CHARS.sub(" ", NOT_TEXT.sub("", str(value or ""))).split())[:limit].strip()
 
 
@@ -584,7 +585,12 @@ class Writer:
             scalars, changes = {}, {}
             for key in ("next", "blocked_by", "summary", "title", "stream", "goal"):
                 if key in fields:
-                    scalars[key] = one_line(fields[key], {"title": 120, "summary": 500, "next": 500, "blocked_by": 300}.get(key, 120))
+                    value, limit = one_line(fields[key], None), LIMITS.get(key, 120)
+                    if len(value) > limit:       # never cut: the note's own long text stays, a new one is refused
+                        if value != one_line(card.get(key), None):
+                            raise WriteError(422, "%s is too long: %d characters, the board keeps %d" % (key, len(value), limit))
+                        value = card.get(key)
+                    scalars[key] = value
             if "title" in scalars and not scalars["title"]:
                 raise WriteError(422, "title is required")
             area_change = None

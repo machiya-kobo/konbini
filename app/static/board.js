@@ -631,7 +631,10 @@ document.addEventListener("click", (ev) => {
     const input = document.createElement("input");
     input.type = "text";
     input.className = "inline-next";
-    input.value = el.textContent.replace(/^next:\s*/, "");
+    input.maxLength = 500;             // what the board keeps
+    // The line shows only the start of a long next step: the field gets the whole one, and closing it unchanged saves nothing.
+    input.value = card.dataset.next ?? el.textContent.replace(/^next:\s*/, "");
+    const before = input.value.trim();
     el.replaceWith(input);
     input.focus();
     input.select();
@@ -641,7 +644,7 @@ document.addEventListener("click", (ev) => {
       if (finished) return;            // Enter, then the blur that taking the field away fires: save once
       finished = true;
       editing = false;
-      if (save && input.value.trim() && input.value.trim() !== card.dataset.next) {
+      if (save && input.value.trim() && input.value.trim() !== before) {
         const v = input.value.trim();
         try {
           const how = await attempt(cardOp(card.dataset, { next: v }),

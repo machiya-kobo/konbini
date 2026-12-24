@@ -111,7 +111,7 @@ try:
     for doc in ([1, 2], "text", 3, None):
         status, _, body = request(port, "PATCH", "/api/cards/kura", api, json.dumps(doc).encode())
         assert status == 400 and json.loads(body)["error"] == "the JSON body must be an object", (doc, status, body)
-    status, _, body = request(port, "PATCH", "/api/cards/kura", api, json.dumps({"next": "z" * 1000}).encode())
+    status, _, body = request(port, "PATCH", "/api/cards/kura", api, json.dumps({"next": "z" * 500}).encode())
     assert status == 200, (status, body)                   # an ordinary write still goes through
 
     # errors inside a write answer 422

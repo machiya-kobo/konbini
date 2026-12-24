@@ -3,6 +3,21 @@
 Konbini follows [SemVer](https://semver.org). Before 1.0, a new feature, a changed default or setting, or a changed
 API field is a minor bump; a fix, wording or internal change is a patch.
 
+## 0.34.4
+
+What you type is kept whole, or you're told why not. Nothing to set.
+
+- **Nothing you type is cut without a word.** A new card's title, summary and stream, a comment and a won't-do reason used to lose their end when they were too long. The board refuses them now and says how long the text is and how long it may be, as it already did for an edit: "comment is too long: 2140 characters, the board keeps 2000". The fields no longer stop at the limit, because that cut the end off a paste.
+- **Your text stays when a save is refused.** The Next line on the board closed and showed the old text again. It stays open with what you typed, and the reason is under it. The card form, New Card, comments and won't-do keep their text too, also without JavaScript: the page that says "Not Saved" has the form on it again, filled in.
+- **New Card stays open when the card is refused.** It closed, and took the reason and your text out of sight. On a phone, the reason a card's form wasn't saved is right under the form; it was above the title.
+- **A page no longer reloads under what you're writing.** Shortly after sending changes that had waited, it reloaded even if you had begun a new card in that moment.
+- **When somebody else changed the card first,** the form says so and keeps your text; save again to use yours. A comment that went with such a save is no longer lost.
+- **A change the board refused after you were offline** can be corrected and sent again from the list of waiting changes.
+- **Sharing a page with a long title keeps all of it.** The card's title is shortened, with "…", and the description has the whole title, text and address.
+- **Filtering on a phone no longer opens an empty column** when another has cards. The first one with cards opens. The column you last picked is still remembered.
+- **The header stays on one line** in a window 1100 to 1500 pixels wide. A Roundup is named "Dec 21 – 27" there (the browser tab has the whole period), a card's page no longer repeats the title, and a long name ends in "…".
+- **Due looks like the other fields.** It was a white box in light mode.
+
 ## 0.34.3
 
 Your text is never shortened by saving it. Nothing to set.
